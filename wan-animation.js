@@ -45,9 +45,11 @@
     const resolution = typeof saved?.resolution === "string" && Object.hasOwn(model.price,saved.resolution)
       ? saved.resolution : Object.keys(model.price)[0];
     const planned = shot.wanJob && !saved ? 5 : Math.round(shot.seconds) || 5;
-    const duration = Math.max(model.min,Math.min(model.max,Number.isInteger(saved?.duration) ? saved.duration : planned));
+    const max = model.maxDuration?.[resolution] ?? model.max;
+    const duration = Math.max(model.min,Math.min(max,Number.isInteger(saved?.duration) ? saved.duration : planned));
     const audio = model.price[resolution].length > 1 && saved?.audio === true;
-    return {model:model.id,resolution,duration,audio};
+    const aspectRatio = model.aspectRatios?.includes(saved?.aspectRatio) ? saved.aspectRatio : model.aspectRatios?.[0];
+    return {model:model.id,resolution,duration,audio,...(aspectRatio ? {aspectRatio} : {})};
   }
 
   function estimatedCost(model, settings) {
@@ -104,15 +106,21 @@
     };
     addField("model","视频生成模型",choices.map(item=>[item.id,item.name]),choices.length === 1);
     addField("resolution","视频分辨率",Object.keys(model.price).map(value=>[value,value]));
-    addField("duration","动画时长",Array.from({length:model.max-model.min+1},(_,i)=>{
+    if (model.aspectRatios) {
+      const labelByAspect = {"16:9":"横屏 16:9","9:16":"竖屏 9:16","1:1":"方形 1:1"};
+      addField("aspectRatio","画面比例",model.aspectRatios.map(ratio=>[ratio,labelByAspect[ratio]]));
+    }
+    const maxDuration = model.maxDuration?.[settings.resolution] ?? model.max;
+    addField("duration","动画时长",Array.from({length:maxDuration-model.min+1},(_,i)=>{
       const seconds = model.min + i;
       return [String(seconds),seconds + " 秒"];
-    }),model.min === model.max);
+    }),model.min === maxDuration);
     if (model.price[settings.resolution].length > 1) {
       addField("audio","模型声音",[["false","无声"],["true","生成声音"]]);
     }
     const info = document.createElement("small");
-    info.textContent = settings.resolution + " · " + settings.duration + " 秒 · " +
+    const size = model.sizes?.[settings.resolution]?.[settings.aspectRatio];
+    info.textContent = (size ? size.join("×") + " · " : "") + settings.resolution + " · " + settings.duration + " 秒 · " +
       (model.nativeAudio || model.id === "reference" || settings.audio ? "有声" : "无声") +
       (model.id === "h3" ? " · 使用首帧 · 消耗 LightCC 算力" : " · 本次 " + estimatedCost(model,settings) + " 积分");
     const manualJob = shot.wanJob?.startsWith("manual.");
@@ -192,7 +200,7 @@
         !window.confirm("将本次提示词和图片提交给漫剧工坊处理。本次提交不扣积分。确认生成？")) return;
     if (!shot.wanJob && !manual && model.id === "h3") {
       if (!(canvas ? inputs.image && inputs.prompt : canAnimate(shot))) return;
-      if (!window.confirm("用 MiniMax H3 生成约 "+settings.duration+" 秒有声视频？本次使用 LightCC 算力。"+
+      if (!window.confirm("用 MiniMax H3 生成约 "+settings.duration+" 秒、"+settings.aspectRatio+" "+settings.resolution+" 的有声视频？本次使用 LightCC 算力。"+
         (originalVideo ? "生成成功后将替换现有视频。" : ""))) return;
     }
     if (!shot.wanJob && !manual && model.id !== "h3" && ((canvas ? !inputs.prompt : !canAnimate(shot)) ||

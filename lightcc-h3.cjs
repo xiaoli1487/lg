@@ -3,7 +3,36 @@ const {Readable} = require("node:stream");
 const {pipeline} = require("node:stream/promises");
 const workflow = require("./lightcc-h3-workflow.json");
 
-const model = {id:"h3",name:"MiniMax H3 · 管理员试用",min:2,max:8,promptLimit:4000,price:{"480P":[0]},nativeAudio:true};
+const sizes = {
+  "480P":{"16:9":[864,486],"9:16":[486,864],"1:1":[480,480]},
+  "720P":{"16:9":[1280,720],"9:16":[720,1280],"1:1":[720,720]}
+};
+const model = {
+  id:"h3",name:"MiniMax H3 · 管理员试用",min:2,max:12,promptLimit:4000,
+  price:{"480P":[0],"720P":[0]},nativeAudio:true,
+  aspectRatios:["16:9","9:16","1:1"],maxDuration:{"480P":12,"720P":8},sizes
+};
+
+function resize(image,width,height) {
+  return {class_type:"ImageScale",inputs:{image,width,height,upscale_method:"lanczos",crop:"center"}};
+}
+
+function makeGraph(prompt,duration,resolution,aspectRatio,filename,requestId) {
+  const [width,height] = sizes[resolution][aspectRatio];
+  const modelWidth = Math.round(width/32)*32;
+  const modelHeight = Math.round(height/32)*32;
+  const graph = structuredClone(workflow);
+  delete graph["115"];
+  graph["200"] = {class_type:"LoadImage",inputs:{image:filename}};
+  graph["201"] = resize(["200",0],modelWidth,modelHeight);
+  graph["202"] = resize(["105:10",0],width,height);
+  Object.assign(graph["105:104"].inputs,{prompt,first_frame:["201",0],width:modelWidth,height:modelHeight});
+  graph["105:91"].inputs.images = ["202",0];
+  graph["105:111"].inputs.value = duration;
+  graph["105:15"].inputs.noise_seed = randomInt(2**46);
+  graph["92"].inputs.filename_prefix = "video/manju-"+requestId;
+  return graph;
+}
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const imagePattern = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 const maxImageBytes = 10 * 1024 * 1024;
@@ -33,14 +62,16 @@ function createLightCC(endpoint, secret, request = fetch) {
 
   async function handle(data,res,reply,uid) {
     if (data.action === "create") {
-      const {requestId,image,prompt,duration,resolution,references,audio} = data;
+      const {requestId,image,prompt,duration,resolution,references,audio,aspectRatio = "16:9"} = data;
+      const validSize = typeof resolution === "string" && Object.hasOwn(sizes,resolution) &&
+        typeof aspectRatio === "string" && Object.hasOwn(sizes[resolution],aspectRatio);
       const match = typeof image === "string" && imagePattern.exec(image);
       if (typeof requestId !== "string" || !uuid.test(requestId) || !match ||
           Buffer.byteLength(match[2],"base64")>maxImageBytes || typeof prompt!=="string" || !prompt.trim() ||
-          Array.from(prompt).length>model.promptLimit || resolution!=="480P" || audio!==false ||
-          !Number.isInteger(duration) || duration<model.min || duration>model.max ||
+          Array.from(prompt).length>model.promptLimit || !validSize || audio!==false ||
+          !Number.isInteger(duration) || duration<model.min || duration>model.maxDuration[resolution] ||
           (references !== undefined && (!Array.isArray(references) || references.length))) {
-        return reply(400,{error:"H3 需要一张首帧及提示词，支持 480P 和 2–8 秒。"});
+        return reply(400,{error:"请检查 H3 的首帧、提示词、画面比例或时长。480P 最长 12 秒，720P 最长 8 秒。"});
       }
 
       const now = Date.now();
@@ -60,12 +91,7 @@ function createLightCC(endpoint, secret, request = fetch) {
         imageData.append("image",new Blob([Buffer.from(match[2],"base64")],{type:"image/"+match[1]}),"manju-"+requestId+"."+ext);
         const uploaded = await json("/upload/image",{method:"POST",body:imageData});
         if (!/^[\w.-]+$/.test(uploaded.name || "") || uploaded.subfolder) throw Error("Unexpected uploaded image name");
-        const graph = structuredClone(workflow);
-        graph["200"] = {class_type:"LoadImage",inputs:{image:uploaded.name}};
-        Object.assign(graph["105:104"].inputs,{prompt,first_frame:["200",0]});
-        graph["105:111"].inputs.value = duration;
-        graph["105:15"].inputs.noise_seed = randomInt(2**46);
-        graph["92"].inputs.filename_prefix = "video/manju-"+requestId;
+        const graph = makeGraph(prompt,duration,resolution,aspectRatio,uploaded.name,requestId);
         submissions.set(requestId,{at:now});
         let accepted;
         try {

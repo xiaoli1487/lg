@@ -16,7 +16,7 @@
 
   requestGeneration = (route, body) => {
     if (route !== "/shot-image") return originalRequest(route,body);
-    const model = batchModel || currentModel();
+    const model = models.find(item=>item.id===body.shotImageModel) || batchModel || currentModel();
     return originalRequest(route,{...body,shotImageModel:model.id,quotedPoints:model.points});
   };
 

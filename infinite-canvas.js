@@ -19,8 +19,8 @@
     '<button type="button" class="button primary" data-canvas="extract">一键导入素材</button>' +
     '<button type="button" class="button secondary" data-canvas="shot">添加分镜卡片</button></div>' +
     '<div class="canvas-actions"><button type="button" class="button secondary" data-canvas="text">＋ 文本节点</button>' +
-    '<button type="button" class="button secondary" data-canvas="image">＋ 图片节点</button><input type="file" accept="image/*" multiple hidden>' +
-    '<button type="button" class="button secondary" data-canvas="video">＋ 视频节点</button><button type="button" class="button quiet" data-canvas="upload-video">导入视频</button><input type="file" accept="video/*,.mp4,.webm,.mov" multiple hidden>' +
+    '<button type="button" class="button secondary" data-canvas="image">导入图片</button><input type="file" accept="image/*" multiple hidden>' +
+    '<button type="button" class="button secondary" data-canvas="draw">＋ 图片生成节点</button><button type="button" class="button secondary" data-canvas="video">＋ 视频节点</button><button type="button" class="button quiet" data-canvas="upload-video">导入视频</button><input type="file" accept="video/*,.mp4,.webm,.mov" multiple hidden>' +
     '<button type="button" class="button secondary" data-canvas="link" aria-pressed="false">连线</button>' +
     '<button type="button" class="button quiet" data-canvas="remove" disabled>删除选中</button></div></div>' +
     '<div class="canvas-surface" tabindex="0" aria-label="画布"><canvas class="canvas-lines" aria-hidden="true"></canvas><div class="canvas-world"></div>' +
@@ -55,6 +55,8 @@
   const isVideo = value => value instanceof Blob && value.size > 0;
   const kinds = {text:"文本",image:"图片",video:"视频",shot:"分镜"};
   let board, picked, linking = false, linkFrom, drag, saveTimer;
+  const generating = new WeakSet();
+  const imageCatalog = JSON.parse(document.querySelector("#shot-image-catalog")?.textContent || "null");
   const cards = new Map();
   const normalized = new WeakSet();
   const ports = {prompt:"文本",frame:"首帧",reference:"参考图"};
@@ -73,6 +75,7 @@
       return [{id:node.id,kind,x:finite(node.x),y:finite(node.y),
         title:String(node.title || kinds[kind]).slice(0,160), text:String(node.text ?? "").slice(0,12000),
         image:isImage(image) ? image : "", video:kind === "video" && isVideo(node.video) ? node.video : null,
+        generator:Boolean(node.generator),modelId:node.modelId,brief:String(node.brief || "").slice(0,12000),
         shotId:typeof node.shotId === "string" ? node.shotId : "",
         sourceNode:typeof node.sourceNode === "string" ? node.sourceNode : "",
         ...(kind === "video" ? {animationSettings:node.animationSettings,videoName:node.videoName,videoDuration:finite(node.videoDuration),
@@ -187,7 +190,7 @@
     for (const link of board.links) {
       const a = nodes.get(link.from), b = nodes.get(link.to);
       if (!a || !b) continue;
-      if (link.input && b.kind === "video") {
+      if (link.input && (b.kind === "video" || b.generator)) {
         curve((a.x+width-11)*z+x,(a.y+17)*z+y,(b.x+11)*z+x,(b.y+portY(link.input))*z+y,1,
           {prompt:"#9475ed",frame:"#2aa991",reference:"#d28b35"}[link.input]);
       } else {
@@ -214,6 +217,7 @@
 
   function connect(from,target,input) {
     const source = board.nodes.find(node=>node.id === from);
+    if (source === target) {showMessage("请选择其他节点作为输入。");return;}
     if (!canConnect(source,input)) {
       showMessage(input === "prompt" ? "文本口接文字或分镜节点。" : "图片口接图片或带图的分镜节点。");
       return;
@@ -222,8 +226,8 @@
     if (existing >= 0) {
       board.links.splice(existing,1);
     } else {
-      if (input === "reference" && board.links.filter(link=>link.to === target.id && link.input === input).length >= 5) {
-        showMessage("每个视频节点最多连接 5 张参考图。");
+      if (input === "reference" && board.links.filter(link=>link.to === target.id && link.input === input).length >= (target.generator ? 3 : 5)) {
+        showMessage(target.generator ? "图片节点最多连接 3 张参考图。" : "视频节点最多连接 5 张参考图。");
         return;
       }
       const previousFrame = input === "frame" && board.links.findIndex(link=>link.to === target.id && link.input === input);
@@ -237,7 +241,7 @@
     updateSelection();
     draw();
     persist();
-    showMessage(existing >= 0 ? "已断开" + ports[input] + "连接。" : "已连接" + ports[input] + "到视频节点。");
+    showMessage(existing >= 0 ? "已断开" + ports[input] + "连接。" : "已连接" + ports[input] + "到"+(target.generator?"图片":"视频")+"节点。");
   }
 
   function videoInputs(node) {
@@ -289,7 +293,7 @@
     }
     action("remove").disabled = !picked;
     action("link").setAttribute("aria-pressed",String(linking));
-    showMessage(linking ? (linkFrom ? "选择视频节点上的文本、首帧或参考图接口。" : "点选连线的起始卡片") : "");
+    showMessage(linking ? (linkFrom ? "点选图片或视频节点的输入口。" : "点选连线的起始卡片") : "");
   }
 
   function interact(node) {
@@ -297,8 +301,8 @@
     if (linking) {
       if (!linkFrom) linkFrom = node.id;
       else if (linkFrom !== node.id) {
-        if (node.kind === "video") {
-          showMessage("请点视频节点上的文本、首帧或参考图输入口。");
+        if (node.kind === "video" || node.generator) {
+          showMessage("请点目标节点左侧的输入口。");
           return;
         }
         const from = linkFrom, to = node.id;
@@ -367,14 +371,15 @@
         };
         card.append(out);
       }
-      if (node.kind === "video") {
+      if (node.kind === "video" || node.generator) {
         const generate = document.createElement("button");
         generate.type = "button";
         generate.className = "button primary canvas-extract";
         generate.textContent = "生成视频";
         generate.onclick = ()=>openVideo(node);
-        card.append(generate);
+        if (!node.generator) card.append(generate);
         for (const [input,label] of Object.entries(ports)) {
+          if (node.generator && input === "frame") continue;
           const port = document.createElement("button");
           port.type = "button";
           port.className = "canvas-port-in";
@@ -433,6 +438,34 @@
           card.append(row);
         }
       }
+      if (node.kind === "text" || node.generator) {
+        const imageMode = Boolean(node.generator);
+        if (imageMode) {
+          card.classList.add("canvas-image-generator");
+          const brief=document.createElement("textarea");
+          brief.value=node.brief || "";
+          brief.maxLength=12000;
+          brief.placeholder="描述画面，或连接文本节点";
+          brief.setAttribute("aria-label","画面描述");
+          brief.oninput=()=>{node.brief=brief.value;deferSave();};
+          card.append(brief);
+          if (imageCatalog) {
+            const select=document.createElement("select");
+            select.setAttribute("aria-label","图片模型");
+            select.append(...imageCatalog.models.map(m=>new Option(m.name+" · "+m.points+"积分",m.id)));
+            select.value=node.modelId || imageCatalog.defaultId;
+            select.onchange=()=>{node.modelId=select.value;deferSave();};
+            card.append(select);
+          }
+        }
+        const run=document.createElement("button");
+        run.type="button";
+        run.className="button primary canvas-extract";
+        run.textContent=generating.has(node)?"生成中…":imageMode?"生成分镜图":"生成剧本";
+        run.disabled=generating.has(node);
+        run.onclick=()=>generateContent(node);
+        card.append(run);
+      }
       card.addEventListener("focusin",()=>{
         if (!linking) { picked = node.id; updateSelection(); }
       });
@@ -465,6 +498,52 @@
     board.nodes.push(node);
     picked = node.id;
     return node;
+  }
+
+  async function generateContent(node) {
+    if (generating.has(node)) return;
+    const owner=board;
+    const imageMode=Boolean(node.generator);
+    const inputs=videoInputs(node);
+    const prompt=imageMode ? [inputs.prompt,node.brief].filter(Boolean).join("\n\n") : node.text;
+    if (!prompt.trim()) {showMessage(imageMode?"请输入画面描述或连接文本节点。":"先写下故事点子。");return;}
+    if (!imageMode && owner.nodes.length>=maxCards) {showMessage("请先腾出一个节点位置。");return;}
+    const route=imageMode?"/shot-image":"/write-story";
+    const model=imageMode && imageCatalog?.models.find(m=>m.id===(node.modelId || imageCatalog.defaultId));
+    const fee=model?model.name+" · "+model.points+" 积分":generationFee(route);
+    if (!window.confirm((imageMode?"生成一张分镜图？":"根据当前文本生成剧本？")+" "+fee)) return;
+    generating.add(node);
+    const refresh=()=>{
+      if (page.hidden || owner!==board) return;
+      cards.get(node.id)?.remove();
+      cards.delete(node.id);
+      render();
+    };
+    refresh();
+    try {
+      const response=await requestGeneration(route,{...modelRoute(imageMode?"image":"text"),
+        prompt:imageMode?prompt:"请根据以下创意写出可拍摄的分镜剧本，包含动作、对白和场景。\n"+prompt,
+        ...(imageMode?{refs:inputs.references}:{}),...(model?{shotImageModel:model.id,quotedPoints:model.points}:{})});
+      const result=await response.json();
+      if (!response.ok) throw Error(result.error || "生成失败。");
+      if (owner!==project.canvasBoard || !owner.nodes.includes(node)) {
+        if (imageMode && result.image) download(await (await fetch(result.image)).blob(),"分镜图.png");
+        else if (result.screenplay) showText("生成的剧本",result.screenplay);
+        return;
+      }
+      if (imageMode) {
+        if (!isImage(result.image)) throw Error("未收到可用的分镜图。");
+        node.image=result.image;
+      } else {
+        if (!result.screenplay) throw Error("未收到剧本。");
+        if (owner.nodes.length>=maxCards || result.screenplay.length>12000) {showText("生成的剧本",result.screenplay);return;}
+        const output=add("text",{title:"分镜剧本",text:result.screenplay},{x:node.x+width*1.5+64,y:node.y+height/2});
+        if (owner.links.length<maxLinks) owner.links.push({from:node.id,to:output.id});
+        if (!page.hidden) fit([node,output]);
+      }
+      await save();
+    } catch(error) {notify(error.message);}
+    finally {generating.delete(node);refresh();}
   }
 
   function videoFrom(source, position) {
@@ -611,6 +690,7 @@
   function removeSelected() {
     if (!picked) return;
     const node = board.nodes.find(item=>item.id === picked);
+    if (generating.has(node)) {showMessage("请等待节点生成完成。");return;}
     if (node?.wanJob || window.manjuCanvasVideo?.isBusy(node)) {
       showMessage("请先在视频节点中查询任务结果。");
       return;
@@ -643,6 +723,12 @@
     persist();
     cards.get(node.id)?.querySelector("textarea").focus();
   };
+  function addDrawing(position) {
+    if (!add("image",{title:"分镜图生成",generator:true,brief:""},position)) return;
+    render();
+    persist();
+  }
+  action("draw").onclick=()=>addDrawing();
   action("video").onclick = ()=>{
     const node = add("video",{title:"视频生成"});
     if (!node) return;
@@ -698,13 +784,14 @@
   palette.hidden = true;
   surface.append(palette);
   let placement;
-  for (const [kind,label] of [["text","文本节点"],["image","导入图片"],["video","视频节点"]]) {
+  for (const [kind,label] of [["text","文本节点"],["draw","图片生成节点"],["image","导入图片"],["video","视频节点"]]) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button quiet";
     button.textContent = label;
     button.onclick = ()=>{
       palette.hidden = true;
+      if (kind === "draw") {addDrawing(placement);return;}
       if (kind === "image") {
         imagePlacement = placement;
         action("image").nextElementSibling.click();

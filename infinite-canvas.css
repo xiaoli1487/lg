@@ -196,3 +196,7 @@
 .canvas-palette { position:absolute; z-index:5; display:grid; width:148px; padding:5px; border:1px solid var(--line); background:var(--panel); border-radius:10px; box-shadow:0 8px 28px #09081040; }
 .canvas-palette[hidden] { display:none; }
 .canvas-palette .button { text-align:left; justify-content:flex-start; }
+.canvas-image-generator { padding-left:55px; }
+.canvas-image-generator select { width:100%; min-height:24px; font-size:12px; }
+.canvas-image-generator textarea { flex:1; padding:5px; }
+.canvas-image-generator img { flex:1; }

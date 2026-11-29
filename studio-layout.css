@@ -261,3 +261,7 @@ main:has(.studio-story) .top-actions #next { display:none; }
   .studio-story { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"editor" "resources"; }
   .story-basics { grid-template-columns:minmax(0,1fr) minmax(100px,135px); gap:8px; }
 }
+
+.script-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.script-settings select { padding-inline:5px; font-size:12px; }
+.story-settings-body [data-author="scriptNotes"] { min-height:64px; }

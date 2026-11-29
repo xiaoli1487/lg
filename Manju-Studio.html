@@ -1047,6 +1047,27 @@ async function applyProviderKey() {
     input.value=""; notify("已为 "+provider+" 配置本次运行的密钥。");
   } catch(error) {notify(error.message);}
 }
+const scriptControls = [
+  ["scriptHook","开场钩子",{"":"自动","action":"动作冲突","question":"悬念提问","consequence":"先见结果"}],
+  ["scriptPace","叙事节奏",{"":"自动","quick":"快速推进","steady":"层层揭示","slow":"克制留白"}],
+  ["scriptDialogue","对白密度",{"":"自动","light":"少对白，多动作","balanced":"对白与动作均衡","dense":"对白推动剧情"}],
+  ["scriptEnding","结尾方式",{"":"自动","closed":"收束主线","twist":"回扣反转","cliffhanger":"悬念留钩"}]
+];
+function scriptSettings(author) {
+  if (factual(author)) return "";
+  const fields = scriptControls.map(([key,label,options]) =>
+    '<label class="field">'+label+'<select data-author="'+key+'">'+selectOptions(options,author[key] || "")+'</select></label>');
+  return '<div class="script-settings">'+fields.join("")+'</div>'+
+    '<label class="field">补充要求<textarea data-author="scriptNotes" maxlength="500" rows="2" placeholder="例如：保留原对白，第一镜直接进入冲突">'+
+    escapeHtml(author.scriptNotes || "")+'</textarea></label>';
+}
+function scriptConstraints(author) {
+  if (factual(author)) return "";
+  return scriptControls.filter(([key,,options])=>author[key] && Object.hasOwn(options,author[key]))
+    .map(([key,label,options])=>label+"："+options[author[key]])
+    .concat(author.scriptNotes?.trim() ? ["补充要求："+author.scriptNotes.trim().slice(0,500)] : []).join("\n");
+}
+
 function renderStory() {
   const author = project.author;
   const input = (name, label, placeholder) => '<label class="field">' + label +
@@ -1061,13 +1082,13 @@ function renderStory() {
     (factual(author) ? '' : '<label class="field">剧情类型<select data-author="genre">' + selectOptions(genres, author.genre) + '</select></label>') +
     targetField() + '</div>' +
     '<label class="field">创作方向<select data-author="approach">'+selectOptions(Object.fromEntries([["","随机选择"],...approachOptions(author).map(value=>[value,value])]),author.approach || "")+'</select></label>' +
-    stylePicker() + modelSettings() +
+    scriptSettings(author) + stylePicker() + modelSettings() +
     '<details class="writing-options"' + (author.cast || author.location ? " open" : "") + '><summary>设置剧名、人物和场景</summary>' +
     '<div class="writing-options-fields"><label class="field">剧名<input id="project-title" maxlength="60" value="' + escapeHtml(project.title) +
     '" placeholder="可留空，自动取名"></label>' +
     input("cast", "角色名（选填，最多三人）", "绍英、高阳、刘老师") + input("location", "固定场景（选填）", "雨夜，末班地铁车厢") +
     '</div></details>' +
-    '<div class="actions"><button class="button primary" data-action="ai-story">创作剧本和分镜</button>' +
+    '<div class="actions"><button class="button primary" data-action="ai-story">生成剧本草稿</button>' +
     (hasLocalService() ? '<button class="button secondary" data-action="episode">生成剧本并绘制整集</button>' :
     '<button class="button secondary" data-action="setup-service">设置站内自动生成</button>') +
     '<button class="button secondary" data-action="write-all">按原文快速拆镜（离线）</button>' +
@@ -1076,7 +1097,7 @@ function renderStory() {
     '<details class="writing-options"><summary>项目备份与恢复</summary><div class="role-body"><button class="button secondary" data-action="backup">下载完整项目</button><label class="field">打开项目备份<input type="file" accept=".json" id="restore-project"></label></div></details></section>' +
     (project.screenplay ? '<section class="card guide-card"><h2>剧本草稿</h2>' +
     '<label class="field">可直接修改<textarea class="story-text" id="screenplay-text">' + escapeHtml(project.screenplay) + '</textarea></label>' +
-    '<div class="actions"><button class="button primary" data-action="screenplay-board">用剧本生成脚本和分镜</button>' +
+    '<div class="actions"><button class="button primary" data-action="screenplay-board">生成分镜</button><button class="button secondary" data-action="continue-script">续写剧本</button>' +
     '<button class="button secondary" data-action="copy-screenplay">复制剧本</button></div></section>' : "") +
     characterPanel() + '</div><aside class="card guide-card"><h2>已经有对白？</h2><p>把台词贴进来，一行一个镜头。软件会依次拆分，保留对白原字。</p>' +
     '<label class="field">原有剧情或对白<textarea class="story-text" id="story-text" placeholder="例：绍英：你看见这张票了吗？">' +
@@ -1288,7 +1309,7 @@ function writeDraft(withBoard) {
 let writingOnline = false;
 function updateWritingButtons(busy) {
   if (step !== "story") return;
-  for (const button of $$('#next,[data-action="ai-story"],[data-action="episode"]')) {
+  for (const button of $$('#next,[data-action="ai-story"],[data-action="episode"],[data-action="continue-script"]')) {
     if (busy && !button.hasAttribute("aria-busy")) button.dataset.readyLabel = button.textContent;
     button.disabled = busy;
     if (busy) {
@@ -1338,16 +1359,20 @@ function similarActions(left,right) {
   const overlap=[...a].filter(pair=>b.has(pair)).length;
   return 2*overlap/Math.max(1,a.size+b.size) >= .86;
 }
-async function onlineScreenplay(prompt, withImages = false) {
-  if (writingOnline || !window.confirm("将本次点子、角色名和场景发给选定的文本模型写剧本？" + generationFee("/write-story"))) return;
+async function onlineScreenplay(prompt, mode) {
+  const continuation = mode === "continue-script";
+  const withImages = mode === "episode";
+  if (writingOnline || !window.confirm((continuation ? "根据当前草稿续写剧本？" : "将创作要求发给文本模型生成剧本？") + generationFee("/write-story"))) return;
   writingOnline = true;
   updateWritingButtons(true);
   const before = project.screenplay;
   const idea = project.author.idea;
   const owner = project;
-  const track = draftTrack(project.author);
-  prompt += "\n"+draftApproach(project.author,track);
-  track.attempt++;
+  const track = continuation ? null : draftTrack(project.author);
+  if (track) {
+    prompt += "\n"+draftApproach(project.author,track);
+    track.attempt++;
+  }
   void save();
   notify("正在创作剧本，请稍候。");
   try {
@@ -1356,11 +1381,12 @@ async function onlineScreenplay(prompt, withImages = false) {
     if (!response.ok || !data.screenplay) throw new Error(data.error || "剧本生成失败");
     if (project!==owner || project.screenplay !== before || project.author.idea !== idea) { showText("生成的剧本", data.screenplay); return; }
     const sample = actionSummary(parseScreenplay(data.screenplay));
-    if (sample && track.samples.some(old=>similarActions(sample,old))) {
+    if (track && sample && track.samples.some(old=>similarActions(sample,old))) {
       notify("本次返回的分镜动作与前稿高度重复，已保留当前时间线。再次生成会换一个叙事方向。"); return;
     }
-    if (acceptCreativeDraft(data.screenplay)) {
-      track.samples = [...track.samples.slice(-4),sample];
+    const accepted = withImages ? acceptCreativeDraft(data.screenplay) : saveScreenplayDraft(data.screenplay,continuation);
+    if (accepted) {
+      if (track) track.samples = [...track.samples.slice(-4),sample];
       void save();
       if (withImages) await drawMissingShots();
     }
@@ -1409,6 +1435,31 @@ function acceptCreativeDraft(text) {
   project.screenplay = text.trim();
   project.story = shots.map(shot => shot.line).join("\n");
   setBoard(shots, true);
+  return true;
+}
+
+function saveScreenplayDraft(text, continuation = false) {
+  const draft = text.trim();
+  const shots = parseScreenplay(draft);
+  if (!shots.length || shots.some(shot=>!shot.direction || !shot.line)) {
+    showText("模型返回的剧本",draft);
+    notify("返回的内容缺少可识别的分镜、动作或对白字段，可复制后编辑。");
+    return false;
+  }
+  project.screenplay = continuation ? project.screenplay.trimEnd()+"\n\n"+draft.replace(/^《[^》\n]+》[^\S\n]*\r?\n/,"").trim() : draft;
+  if (step === "story") {
+    render();
+    const editor = $("#screenplay-text");
+    if (editor) {
+      editor.focus();
+      if (continuation) {
+        editor.setSelectionRange(editor.value.length,editor.value.length);
+        editor.scrollTop = editor.scrollHeight;
+      }
+    }
+  }
+  void save();
+  notify(continuation ? "续写已加入剧本末尾。" : "剧本草稿已生成，可编辑后生成分镜。");
   return true;
 }
 
@@ -1997,11 +2048,16 @@ function handleAction(action) {
       return;
     }
     case "episode":
+    case "continue-script":
     case "ai-story": {
-      if (!project.author.idea.trim()) { notify("先填入故事点子。"); return; }
+      const continuation = action === "continue-script";
+      const priorDraft = (project.screenplay || "").trim();
+      if (continuation ? !priorDraft : !project.author.idea.trim()) {
+        notify(continuation ? "先生成或写入一份剧本草稿。" : "先填入故事点子。"); return;
+      }
       const a = project.author;
       try { targetTicks(a.length); } catch (error) { notify(error.message); return; }
-      const writingPrompt = (factual(a) ? [
+      let writingPrompt = (factual(a) ? [
         "创作中文" + production(a).label + "。素材：" + a.idea,
         production(a).brief, "画风：" + styleLabel(a) + "。时长：" + a.length + "秒。按动作和自然语速分配镜长，总和必须准确。",
         "人物或岗位：" + (a.cast || "以素材为准") + "。地点：" + (a.location || "以素材为准"),
@@ -2024,12 +2080,18 @@ function handleAction(action) {
         "光线：光源在哪侧、照到什么、阴影落在哪里。镜头：一种主要运镜、起止构图和运镜后看到的信息。环境动态：只写视频内可见的变化，环境静止时保持静稳。落点：镜尾的人物姿势、视线和道具状态。接镜：下一镜承接的具体视线、动作或物件，换场时说明切换依据。",
         "△ 行依次写本镜主动作、反应、可见结果。多人对白只让当前发言者动嘴，其余人物自然倾听。工序拍清同一工件前后变化。设备、尺寸、工艺和材质按素材，未提供的技术规格留空。用可见的画面细节表达情绪。"
       ).join("\n");
+      const constraints = scriptConstraints(a);
+      if (constraints) writingPrompt += "\n创作偏好，以用户原文已明确的事实、对白和结局为先。\n"+constraints;
+      if (continuation) {
+        const instruction = "\n续写任务，优先于前面的开场说明。承接已有剧本的最后一镜，延续人物、已发生事件和未解决的冲突。只输出后续新增分镜，勿重复标题、原镜头或原对白。总目标时长适用于合并后的剧本。\n已有剧本末段：\n";
+        writingPrompt += instruction+priorDraft.slice(-Math.min(4200,Math.max(1,11900-writingPrompt.length-instruction.length)));
+      }
       void save();
-      if (location.origin === "http://127.0.0.1:8793") {
-        void onlineScreenplay(writingPrompt, action === "episode");
+      if (hasLocalService()) {
+        void onlineScreenplay(writingPrompt, action);
       } else {
-        const track = draftTrack(a);
-        showText("复制到 ChatGPT 扩写，完成后导入剧本", writingPrompt+"\n"+draftApproach(a,track));
+        const extra = continuation ? "" : "\n"+draftApproach(a,draftTrack(a));
+        showText("复制到 ChatGPT 创作，完成后导入剧本", writingPrompt+extra);
         void save();
         const link = document.createElement("a");
         link.href = "https://chatgpt.com/";
@@ -2040,9 +2102,12 @@ function handleAction(action) {
         $("#copy-dialog .copy-actions").append(link);
         const panel = document.createElement("div");
         panel.className = "role-handoff role-body";
-        panel.innerHTML = '<label class="field">粘贴 ChatGPT 写好的剧本<textarea rows="5" id="creative-result" placeholder="《剧名》&#10;【分镜】镜头标题 [5秒]"></textarea></label><button class="button primary" type="button">应用剧本并生成时间线</button>';
+        panel.innerHTML = '<label class="field">粘贴 ChatGPT 写好的剧本<textarea rows="5" id="creative-result" placeholder="《剧名》&#10;【分镜】镜头标题 [5秒]"></textarea></label><button class="button primary" type="button">保存为剧本草稿</button>';
         panel.querySelector("button").addEventListener("click", () => {
-          if (acceptCreativeDraft(panel.querySelector("textarea").value)) $("#copy-dialog").close();
+          const value = panel.querySelector("textarea").value;
+          if (!parseScreenplay(value).some(shot=>shot.direction && shot.line)) {notify("请粘贴包含分镜、动作和对白的完整剧本。");return;}
+          $("#copy-dialog").close();
+          saveScreenplayDraft(value,continuation);
         });
         $("#copy-dialog").append(panel);
       }

@@ -190,3 +190,9 @@
 }
 .canvas-video-dialog > form { display:flex; justify-content:flex-end; margin-bottom:8px; }
 .canvas-video-dialog .field { margin-bottom:6px; }
+
+.canvas-shot-actions { display:flex; gap:4px; padding:4px; }
+.canvas-shot-actions .canvas-extract { flex:1; margin:0; padding-inline:3px; }
+.canvas-palette { position:absolute; z-index:5; display:grid; width:148px; padding:5px; border:1px solid var(--line); background:var(--panel); border-radius:10px; box-shadow:0 8px 28px #09081040; }
+.canvas-palette[hidden] { display:none; }
+.canvas-palette .button { text-align:left; justify-content:flex-start; }

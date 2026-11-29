@@ -24,7 +24,7 @@
     '<button type="button" class="button secondary" data-canvas="link" aria-pressed="false">连线</button>' +
     '<button type="button" class="button quiet" data-canvas="remove" disabled>删除选中</button></div></div>' +
     '<div class="canvas-surface" tabindex="0" aria-label="画布"><canvas class="canvas-lines" aria-hidden="true"></canvas><div class="canvas-world"></div>' +
-    '<div class="canvas-empty"><strong>选择分镜后，点「一键导入素材」</strong><span>也可以把图片和视频拖到这里。</span></div>' +
+    '<div class="canvas-empty"><strong>选择分镜后，点「一键导入素材」</strong><span>双击空白处添加节点，或拖入图片和视频。</span></div>' +
     '<div class="canvas-bottom"><span class="canvas-status" role="status"></span><div class="canvas-zoom">' +
     '<button type="button" class="button quiet" data-canvas="out" aria-label="缩小">−</button>' +
     '<button type="button" class="button quiet" data-canvas="reset" aria-label="恢复百分之百">100%</button>' +
@@ -133,6 +133,7 @@
 
   function close(returnFocus = false) {
     if (page.hidden) return;
+    palette.hidden=true;
     if (drag) stopDrag(true);
     if (videoDialog.open) videoDialog.close();
     wireDrag = null;
@@ -355,7 +356,7 @@
         out.type = "button";
         out.className = "canvas-port-out";
         out.setAttribute("aria-label",node.title+" · 输出");
-        out.title = "拖到视频输入口，或点选后连接";
+        out.title = "拖到空白处创建视频，或连接已有视频输入口";
         out.onclick = ()=>{
           linking = linkFrom !== node.id;
           linkFrom = linking ? node.id : null;
@@ -421,7 +422,15 @@
           extract.className = "button secondary canvas-extract";
           extract.textContent = "一键导入素材";
           extract.onclick = () => extractShot(node);
-          card.append(extract);
+          const build = document.createElement("button");
+          build.type = "button";
+          build.className = "button primary canvas-extract";
+          build.textContent = "创建视频工作流";
+          build.onclick = ()=>videoFrom(node,{x:node.x+width*1.5+80,y:node.y+height/2});
+          const row = document.createElement("div");
+          row.className = "canvas-shot-actions";
+          row.append(extract,build);
+          card.append(row);
         }
       }
       card.addEventListener("focusin",()=>{
@@ -456,6 +465,33 @@
     board.nodes.push(node);
     picked = node.id;
     return node;
+  }
+
+  function videoFrom(source, position) {
+    const inputs = [];
+    if (canConnect(source,"prompt")) inputs.push([source,"prompt"]);
+    if (canConnect(source,"frame")) inputs.push([source,"frame"]);
+    const shot = source.kind === "shot" && project.shots.find(item=>item.canvasSourceId && item.canvasSourceId === source.shotId);
+    const refs = [...new Set([shot?.sceneRef,shot?.visualRef].filter(isImage))];
+    const existing = refs.map(image=>board.nodes.find(item=>item.kind==="image" && item.image===image && item.sourceNode===source.id));
+    const missing = existing.filter(item=>!item).length;
+    if (board.nodes.length+1+missing>maxCards || board.links.length+inputs.length+refs.length>maxLinks) {
+      showMessage("节点或连线已满，请先整理画布。");
+      return;
+    }
+    const video = add("video",{title:source.title+" · 视频"},position);
+    refs.forEach((image,index)=>{
+      const ref = existing[index] || add("image",{title:source.title+" · 参考图 "+(index+1),image,sourceNode:source.id},
+        {x:source.x+width/2,y:source.y+height/2+(index+1)*(height+36)});
+      inputs.push([ref,"reference"]);
+    });
+    for (const [item,input] of inputs) board.links.push({from:item.id,to:video.id,input});
+    linking=false;
+    linkFrom=null;
+    picked=video.id;
+    render();
+    fit([source,video,...inputs.map(([item])=>item)]);
+    showMessage("视频节点已就绪，点「生成视频」查看素材和设置。");
   }
 
   function shotText(shot) {
@@ -614,13 +650,15 @@
     fit();
     showMessage("把素材节点的输出连到视频节点，再点「生成视频」。");
   };
+  let imagePlacement;
   for (const kind of ["image","video"]) {
     const button = action(kind === "video" ? "upload-video" : kind), input = button.nextElementSibling;
-    button.onclick = ()=>input.click();
+    button.onclick = ()=>{ imagePlacement=undefined; input.click(); };
     input.onchange = ()=>{
       const files = [...input.files];
       input.value = "";
-      if (files.length) void importMedia(files,undefined,kind);
+      if (files.length) void importMedia(files,kind==="image"?imagePlacement:undefined,kind);
+      imagePlacement=undefined;
     };
   }
   function shotTitle(shot,index) {
@@ -654,6 +692,46 @@
   action("out").onclick = ()=>zoomTo(board.view.z/1.25);
   action("reset").onclick = ()=>zoomTo(1);
   action("fit").onclick = ()=>fit();
+
+  const palette = document.createElement("div");
+  palette.className = "canvas-palette";
+  palette.hidden = true;
+  surface.append(palette);
+  let placement;
+  for (const [kind,label] of [["text","文本节点"],["image","导入图片"],["video","视频节点"]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button quiet";
+    button.textContent = label;
+    button.onclick = ()=>{
+      palette.hidden = true;
+      if (kind === "image") {
+        imagePlacement = placement;
+        action("image").nextElementSibling.click();
+        return;
+      }
+      const node = add(kind,{title:kind==="text"?"新文本":"视频生成"},placement);
+      if (!node) return;
+      render();
+      persist();
+      if (kind === "text") cards.get(node.id).querySelector("textarea").focus();
+    };
+    palette.append(button);
+  }
+  function showPalette(event) {
+    if (event.target.closest("[data-node],button,.canvas-bottom,.canvas-palette")) return;
+    event.preventDefault();
+    placement = coordinates(event.clientX,event.clientY);
+    const rect = surface.getBoundingClientRect();
+    palette.hidden = false;
+    palette.style.left = clamp(event.clientX-rect.left,0,surface.clientWidth-palette.offsetWidth)+"px";
+    palette.style.top = clamp(event.clientY-rect.top,0,surface.clientHeight-palette.offsetHeight)+"px";
+    palette.firstElementChild.focus();
+  }
+  surface.addEventListener("dblclick",showPalette);
+  surface.addEventListener("contextmenu",showPalette);
+  page.addEventListener("pointerdown",event=>{ if (!palette.contains(event.target)) palette.hidden=true; });
+  page.addEventListener("keydown",event=>{ if (event.key==="Escape" && !palette.hidden) {palette.hidden=true;surface.focus();} });
 
   surface.addEventListener("pointerdown",event=>{
     if (page.hidden || (event.button !== 0 && event.button !== 1) || event.target.closest("button,video,.canvas-status")) return;
@@ -695,6 +773,13 @@
     const port = document.elementFromPoint(event.clientX,event.clientY)?.closest("[data-canvas-input]");
     const node = board.nodes.find(item=>item.id === port?.closest("[data-node]")?.dataset.node);
     if (node) connect(from,node,port.dataset.canvasInput);
+    else {
+      const hit = document.elementFromPoint(event.clientX,event.clientY);
+      const source = board.nodes.find(item=>item.id===from);
+      if (source && surface.contains(hit) && !hit.closest("[data-node],.canvas-bottom,button")) {
+        videoFrom(source,coordinates(event.clientX,event.clientY));
+      }
+    }
     draw();
   });
   window.addEventListener("pointercancel",()=>{ if (wireDrag) { wireDrag = null; draw(); } });

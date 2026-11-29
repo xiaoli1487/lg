@@ -6,7 +6,7 @@
     ["media","素材"]
   ];
   let active = "shot";
-  const storySectionsOpen = new Set();
+  const storySectionsOpen = new Set(matchMedia("(min-width: 901px)").matches ? ["settings"] : []);
 
   function organizeEditor() {
     const editor = app.querySelector(".editor-layout");
@@ -136,23 +136,19 @@
     settingsBody.className = "story-settings-body";
     for (const node of settings) if (node.childElementCount) settingsBody.append(node);
     if (advancedActions.childElementCount) settingsBody.append(advancedActions);
-    form.replaceChildren(heading,idea,basics,mainActions,disclosure("settings","创作设置",[settingsBody]));
+    form.replaceChildren(heading,idea,basics,mainActions);
     form.classList.add("story-compose");
 
     const tools = document.createElement("section");
     tools.className = "card guide-card story-tools";
     const toolsTitle = document.createElement("h2");
-    toolsTitle.textContent = "已有素材";
+    toolsTitle.textContent = "创作设置与素材";
     imported.classList.replace("quiet","secondary");
-    tools.append(toolsTitle,imported);
+    tools.append(toolsTitle,imported,disclosure("settings","创作设置",[settingsBody]));
     const existingCopy = [...original.children].filter(node=>node.tagName !== "H2");
     tools.append(disclosure("dialogue","粘贴对白拆分镜",existingCopy));
     const draft = cards.find(card=>card.querySelector("#screenplay-text"));
-    if (draft) {
-      const draftContents = [...draft.children].filter(node=>node.tagName !== "H2");
-      tools.append(disclosure("draft","剧本草稿",draftContents));
-      draft.remove();
-    }
+    if (draft) draft.classList.add("story-draft");
     const roles = cards.find(card=>card.querySelector("[data-role-import]"));
     if (roles) {
       const roleContents = [...roles.children].filter(node=>node.tagName !== "H2");

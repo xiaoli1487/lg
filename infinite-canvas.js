@@ -15,8 +15,8 @@
   page.setAttribute("aria-labelledby","canvas-title");
   page.innerHTML = '<header class="canvas-header"><div><span class="canvas-project"></span><h1 id="canvas-title">无限画布</h1></div>' +
     '<button type="button" class="button secondary" data-canvas="back">返回制作</button></header>' +
-    '<div class="canvas-tools"><div class="canvas-actions"><select aria-label="选择分镜"></select>' +
-    '<button type="button" class="button primary" data-canvas="extract">一键导入素材</button>' +
+    '<div class="canvas-tools"><div class="canvas-actions"><button type="button" class="button primary" data-canvas="project-import">一键导入素材</button><select aria-label="选择分镜"></select>' +
+    '<button type="button" class="button primary" data-canvas="extract">导入所选分镜</button>' +
     '<button type="button" class="button secondary" data-canvas="shot">添加分镜卡片</button></div>' +
     '<div class="canvas-actions"><button type="button" class="button secondary" data-canvas="text">＋ 文本节点</button>' +
     '<button type="button" class="button secondary" data-canvas="image">导入图片</button><input type="file" accept="image/*" multiple hidden>' +
@@ -24,8 +24,8 @@
     '<button type="button" class="button secondary" data-canvas="link" aria-pressed="false">连线</button>' +
     '<button type="button" class="button quiet" data-canvas="remove" disabled>删除选中</button></div></div>' +
     '<div class="canvas-surface" tabindex="0" aria-label="画布"><canvas class="canvas-lines" aria-hidden="true"></canvas><div class="canvas-world"></div>' +
-    '<div class="canvas-empty"><strong>选择分镜后，点「一键导入素材」</strong><span>双击空白处添加节点，或拖入图片和视频。</span></div>' +
-    '<div class="canvas-bottom"><span class="canvas-status" role="status"></span><div class="canvas-zoom">' +
+    '<div class="canvas-empty"><strong>点「一键导入素材」展开项目工作流</strong><span>双击空白处添加节点，或拖入图片和视频。</span></div>' +
+    '<canvas class="canvas-map" width="168" height="94" aria-label="工作流总览，点击定位"></canvas><div class="canvas-bottom"><small class="canvas-count"></small><span class="canvas-status" role="status"></span><div class="canvas-zoom">' +
     '<button type="button" class="button quiet" data-canvas="out" aria-label="缩小">−</button>' +
     '<button type="button" class="button quiet" data-canvas="reset" aria-label="恢复百分之百">100%</button>' +
     '<button type="button" class="button quiet" data-canvas="in" aria-label="放大">＋</button>' +
@@ -39,6 +39,9 @@
   const videoSettings = videoDialog.querySelector(".canvas-video-settings");
 
   const surface = page.querySelector(".canvas-surface");
+  const map = page.querySelector(".canvas-map");
+  const count = page.querySelector(".canvas-count");
+  let mapView;
   const world = page.querySelector(".canvas-world");
   const lines = page.querySelector(".canvas-lines");
   const empty = page.querySelector(".canvas-empty");
@@ -75,7 +78,7 @@
       return [{id:node.id,kind,x:finite(node.x),y:finite(node.y),
         title:String(node.title || kinds[kind]).slice(0,160), text:String(node.text ?? "").slice(0,12000),
         image:isImage(image) ? image : "", video:kind === "video" && isVideo(node.video) ? node.video : null,
-        generator:Boolean(node.generator),modelId:node.modelId,brief:String(node.brief || "").slice(0,12000),
+        assetKey:String(node.assetKey || ""),category:String(node.category || ""),generator:Boolean(node.generator),modelId:node.modelId,brief:String(node.brief || "").slice(0,12000),
         shotId:typeof node.shotId === "string" ? node.shotId : "",
         sourceNode:typeof node.sourceNode === "string" ? node.sourceNode : "",
         ...(kind === "video" ? {animationSettings:node.animationSettings,videoName:node.videoName,videoDuration:finite(node.videoDuration),
@@ -159,9 +162,41 @@
     card.style.top = node.y + "px";
   }
 
+  function drawMap() {
+    count.textContent=board.nodes.length+" 个节点 · "+board.links.length+" 条连接";
+    map.hidden=!board.nodes.length;
+    if (map.hidden) return;
+    const ctx=map.getContext("2d");
+    if (!ctx) return;
+    const {x,y,z}=board.view;
+    const left=Math.min(-x/z,...board.nodes.map(n=>n.x)), top=Math.min(-y/z,...board.nodes.map(n=>n.y));
+    const right=Math.max((surface.clientWidth-x)/z,...board.nodes.map(n=>n.x+width));
+    const bottom=Math.max((surface.clientHeight-y)/z,...board.nodes.map(n=>n.y+height));
+    const scale=Math.min((map.width-8)/(right-left),(map.height-8)/(bottom-top));
+    mapView={left,top,scale};
+    ctx.clearRect(0,0,map.width,map.height);
+    for (const node of board.nodes) {
+      ctx.fillStyle=assetColors[node.category] || "#7198ce";
+      ctx.fillRect(4+(node.x-left)*scale,4+(node.y-top)*scale,width*scale,height*scale);
+    }
+    ctx.strokeStyle="#dbeafe";
+    ctx.strokeRect(4+(-x/z-left)*scale,4+(-y/z-top)*scale,surface.clientWidth/z*scale,surface.clientHeight/z*scale);
+  }
+  const assetColors={"创意":"#b17ce6","角色":"#efbd54","场景":"#3dd2c4","道具":"#ad8af3","参考":"#80adeb","分镜":"#ef817e","成片":"#65abe1"};
+  map.onclick=event=>{
+    if (!mapView) return;
+    const box=map.getBoundingClientRect();
+    const wx=mapView.left+((event.clientX-box.left)*map.width/box.width-4)/mapView.scale;
+    const wy=mapView.top+((event.clientY-box.top)*map.height/box.height-4)/mapView.scale;
+    board.view.x=surface.clientWidth/2-wx*board.view.z;
+    board.view.y=surface.clientHeight/2-wy*board.view.z;
+    draw();persist();
+  };
+
   function draw() {
     if (!board || page.hidden) return;
     const {x,y,z} = board.view;
+    drawMap();
     world.style.transform = "translate(" + x + "px," + y + "px) scale(" + z + ")";
     const spacing = Math.max(10,24 * z);
     surface.style.backgroundSize = spacing + "px " + spacing + "px";
@@ -347,11 +382,13 @@
       const card = document.createElement("article");
       card.className = "canvas-card canvas-" + node.kind;
       card.dataset.node = node.id;
+      card.dataset.category = node.category || node.kind;
+      if (assetColors[node.category]) card.style.borderColor=assetColors[node.category];
       card.tabIndex = 0;
       setPosition(node,card);
       const head = document.createElement("div");
       head.className = "canvas-card-head";
-      head.textContent = kinds[node.kind] + " · " + node.title;
+      head.textContent = (node.category || kinds[node.kind]) + " · " + node.title;
       head.title = node.title;
       card.setAttribute("aria-label",node.title);
       card.append(head);
@@ -551,8 +588,10 @@
     if (canConnect(source,"prompt")) inputs.push([source,"prompt"]);
     if (canConnect(source,"frame")) inputs.push([source,"frame"]);
     const shot = source.kind === "shot" && project.shots.find(item=>item.canvasSourceId && item.canvasSourceId === source.shotId);
-    const refs = [...new Set([shot?.sceneRef,shot?.visualRef].filter(isImage))];
-    const existing = refs.map(image=>board.nodes.find(item=>item.kind==="image" && item.image===image && item.sourceNode===source.id));
+    const attached = board.links.filter(link=>link.to===source.id).map(link=>board.nodes.find(n=>n.id===link.from))
+      .filter(n=>n?.kind==="image" && isImage(n.image));
+    const refs = [...new Set([shot?.sceneRef,shot?.visualRef,...attached.map(n=>n.image)].filter(isImage))].slice(0,5);
+    const existing = refs.map(image=>board.nodes.find(item=>item.kind==="image" && item.image===image && (item.sourceNode===source.id || attached.includes(item))));
     const missing = existing.filter(item=>!item).length;
     if (board.nodes.length+1+missing>maxCards || board.links.length+inputs.length+refs.length>maxLinks) {
       showMessage("节点或连线已满，请先整理画布。");
@@ -756,6 +795,62 @@
       image:shotImage(shot),shotId:shot.canvasSourceId ||= crypto.randomUUID()});
   }
 
+  action("project-import").onclick=()=>{
+    const specs=new Map(), edges=[];
+    function spec(key,category,col,payload,kind=payload.image?"image":"text") {
+      if (!specs.has(key)) specs.set(key,{assetKey:key,category,col,kind,...payload});
+      return key;
+    }
+    const idea=(project.author?.idea || project.screenplay || "").trim();
+    const root=spec("idea","创意",0,{title:"创意提示词",text:(idea || project.title || "").slice(0,12000)});
+    for (const role of project.roles || []) {
+      const image=[role.sheet,role.image].find(isImage);
+      const key=spec("role:"+role.id,"角色",1,{title:role.name,text:role.notes || "",image:image || ""});
+      edges.push([root,key]);
+    }
+    project.shots.forEach((shot,i)=>{
+      const id=shot.canvasSourceId ||= crypto.randomUUID();
+      const frame=spec("shot:"+id,"分镜",3,{shotId:id,title:shotTitle(shot,i),text:shotText(shot).slice(0,12000),image:shotImage(shot)},"shot");
+      const sources=(shot.roleIds || []).map(r=>"role:"+r).filter(k=>specs.has(k));
+      for (const [category,name,img] of [["场景",shot.sceneName,shot.sceneRef],["道具",shot.propState,""],["参考","",shot.visualRef]]) {
+        if (!name && !isImage(img)) continue;
+        const key=category+":"+(img?id:name);
+        sources.push(spec(key,category,2,{title:name || category+" · "+(i+1),text:name || "",image:isImage(img)?img:""}));
+      }
+      for (const key of sources) {
+        edges.push([root,key],[key,frame]);
+      }
+      if (!sources.length) edges.push([root,frame]);
+      if (isVideo(shot.video)) edges.push([frame,spec("clip:"+id,"成片",4,{title:shotTitle(shot,i),video:shot.video,image:shotImage(shot)},"video")]);
+    });
+    if (specs.size===1 && !idea) {showMessage("当前项目暂无可导入的素材。");return;}
+    const used=new Map();
+    for (const [key,item] of specs) {
+      const old=board.nodes.find(n=>n.assetKey===key || (item.kind==="shot" && n.kind==="shot" && n.shotId===item.shotId));
+      if (old) used.set(key,old);
+    }
+    const pairs=[...new Set(edges.map(pair=>JSON.stringify(pair)))].map(v=>JSON.parse(v)).filter(([a,b])=>
+      !board.links.some(l=>l.from===used.get(a)?.id && l.to===used.get(b)?.id));
+    const added=specs.size-used.size;
+    if (added+board.nodes.length>maxCards || pairs.length+board.links.length>maxLinks) {showMessage("项目超过画布容量，请使用「导入所选分镜」。");return;}
+    const other=board.nodes.filter(n=>!n.assetKey && ![...used.values()].includes(n));
+    const left=other.length?Math.max(...other.map(n=>n.x))+width+80:0;
+    const rows=new Map();
+    for (const [key,{col,...item}] of specs) {
+      const row=rows.get(col) || 0;
+      rows.set(col,row+1);
+      const old=used.get(key);
+      if (old) {old.assetKey=key;continue;}
+      const x=left+col*(width+90);
+      let y=row*(height+35);
+      while (board.nodes.some(n=>Math.abs(n.x-x)<width+10 && Math.abs(n.y-y)<height+10)) y+=height+35;
+      used.set(key,add(item.kind,item,{x:x+width/2,y:y+height/2}));
+    }
+    for (const [a,b] of pairs) board.links.push({from:used.get(a).id,to:used.get(b).id});
+    render();fit([...used.values()]);
+    showMessage(added?"已导入 "+added+" 个节点，新增 "+pairs.length+" 条连接。":"项目素材已在画布上。");
+  };
+
   action("extract").onclick = ()=>{
     const index = Number(shotSelect.value), shot = project.shots[index];
     if (!shot) return;
@@ -821,7 +916,7 @@
   page.addEventListener("keydown",event=>{ if (event.key==="Escape" && !palette.hidden) {palette.hidden=true;surface.focus();} });
 
   surface.addEventListener("pointerdown",event=>{
-    if (page.hidden || (event.button !== 0 && event.button !== 1) || event.target.closest("button,video,.canvas-status")) return;
+    if (page.hidden || (event.button !== 0 && event.button !== 1) || event.target.closest("button,video,.canvas-status,.canvas-map")) return;
     const card = event.target.closest("[data-node]");
     if (event.button === 0 && event.target.closest("textarea") && !linking) return;
     const node = event.button === 0 && board.nodes.find(item=>item.id === card?.dataset.node);

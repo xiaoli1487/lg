@@ -200,3 +200,10 @@
 .canvas-image-generator select { width:100%; min-height:24px; font-size:12px; }
 .canvas-image-generator textarea { flex:1; padding:5px; }
 .canvas-image-generator img { flex:1; }
+.canvas-surface { background-color:#0c1221; background-image:radial-gradient(circle,#29334c 1px,transparent 1.2px); }
+.canvas-empty, .canvas-empty strong { color:#c9d4ea; }
+.canvas-map { position:absolute; right:12px; bottom:60px; width:142px; height:80px; cursor:crosshair; background:#10192beb; border:1px solid #58657c; border-radius:6px; }
+.canvas-count { color:#dce5f5; background:#131d30; border-radius:5px; padding:5px 8px; white-space:nowrap; }
+.canvas-status { margin-right:auto; }
+.canvas-card[data-category="场景"] img,.canvas-card[data-category="角色"] img,.canvas-card[data-category="参考"] img { object-fit:contain; }
+@media(max-width:600px){.canvas-map{width:88px;height:50px}.canvas-count{font-size:10px}.canvas-bottom{flex-wrap:wrap}}

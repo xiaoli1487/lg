@@ -34,9 +34,18 @@ function runCharacterServer() {
         supabaseUrl,supabaseKey,secret,costs,{inviteOnly,administrator:creditAdmin}
       );
       if (creditAdmin) manualVideo = require("./manual-video.cjs").createManualVideo(supabaseUrl,secret,creditAdmin);
-      if (creditAdmin && process.env.QIANWEN_API_KEY && !process.env.QIANWEN_API_KEY.startsWith("sk-sp-")) {
-        animation = require("./wan-animation.cjs").createAnimation(process.env.QIANWEN_API_KEY,secret,credits.videoRpc);
-        setInterval(()=>void animation.reconcile(),45000).unref();
+      const wanKey = process.env.QIANWEN_API_KEY?.startsWith("sk-sp-") ? undefined : process.env.QIANWEN_API_KEY;
+      let lightcc;
+      if (creditAdmin && process.env.LIGHTCC_H3_URL) {
+        try {
+          lightcc = require("./lightcc-h3.cjs").createLightCC(process.env.LIGHTCC_H3_URL,secret);
+          void lightcc.check().then(ok=>console.info(ok ? "LightCC H3 first-frame API reachable" : "LightCC H3 node unavailable"))
+            .catch(()=>console.warn("LightCC H3 API unreachable"));
+        } catch { console.warn("LightCC H3 configuration invalid"); }
+      }
+      if (creditAdmin && (wanKey || lightcc)) {
+        animation = require("./wan-animation.cjs").createAnimation(wanKey,secret,credits.videoRpc,fetch,lightcc,creditAdmin);
+        if (wanKey) setInterval(()=>void animation.reconcile(),45000).unref();
       }
     } else {
       const {initializeApp,cert} = require("firebase-admin/app");

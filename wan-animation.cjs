@@ -36,7 +36,7 @@ function resultUrl(value) {
   return url.protocol === "https:" ? url : null;
 }
 
-function createAnimation(apiKey, signingKey, rpc, request = fetch) {
+function createAnimation(apiKey, signingKey, rpc, request = fetch, lightcc, administrator) {
   function signature(uid, id) {
     return createHmac("sha256",signingKey).update("manju-wan-v1:" + uid + ":" + id).digest();
   }
@@ -103,7 +103,17 @@ function createAnimation(apiKey, signingKey, rpc, request = fetch) {
     let data;
     try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
     catch { return reply(400,{error:"请求格式有误。"}); }
-    if (data?.action === "access") return reply(200,{enabled:true,models:publicModels});
+    const h3 = lightcc && uid === administrator;
+    if (data?.action === "access") {
+      const available = apiKey ? [...publicModels] : [];
+      if (h3) available.push(require("./lightcc-h3.cjs").model);
+      return reply(200,{enabled:available.length>0,models:available});
+    }
+    if ((data?.action === "create" && data.model === "h3") || data?.job?.startsWith?.("h3.")) {
+      if (!h3) return reply(404,{error:"H3 试用仅向管理员开放。"});
+      return lightcc.handle(data,res,reply,uid);
+    }
+    if (!apiKey) return reply(503,{error:"此视频模型暂不可用。"});
     if (data?.action === "create") {
       const {image,prompt,requestId,references = []} = data;
       if (typeof requestId !== "string" || !taskId.test(requestId)) {

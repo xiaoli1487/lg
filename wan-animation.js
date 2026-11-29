@@ -81,7 +81,7 @@
     const mode = pendingModel || (inputs?.references.length ? "reference" :
       canvas && !inputs.image ? "narrative" : "");
     const choices = (models.length ? models : [{id:mode || "economy",name:"标准版",min:5,max:5,promptLimit:20000,price:{"480P":[0]}}])
-      .filter(item=>mode ? item.id === mode : item.id !== "reference");
+      .filter(item=>mode ? item.id === mode || (!pendingModel && item.id === "h3" && Boolean(inputs?.image)) : item.id !== "reference");
     if (!choices.length) {
       label.append("当前视频服务不支持这组输入。");
       return label;
@@ -113,12 +113,16 @@
     }
     const info = document.createElement("small");
     info.textContent = settings.resolution + " · " + settings.duration + " 秒 · " +
-      (model.id === "reference" ? "有声" : settings.audio ? "有声" : "无声") + " · 本次 " + estimatedCost(model,settings) + " 积分";
+      (model.nativeAudio || model.id === "reference" || settings.audio ? "有声" : "无声") +
+      (model.id === "h3" ? " · 使用首帧 · 消耗 LightCC 算力" : " · 本次 " + estimatedCost(model,settings) + " 积分");
     const manualJob = shot.wanJob?.startsWith("manual.");
     const queueDelivery = !shot.wanJob && manualEnabled && (!deliveryAdmin || !enabled);
     if (enabled && !manualJob && !queueDelivery) label.append(info);
     if (manualEnabled && shot.wanJob?.startsWith("manual.") && !running.has(shot) && !messages.has(shot)) {
       queueMicrotask(()=>{ if (!messages.has(shot)) void animate(shot,settings,model,canvas,inputs,true); });
+    }
+    if (shot.wanJob?.startsWith("h3.") && !running.has(shot) && !messages.has(shot)) {
+      queueMicrotask(()=>{ if (!messages.has(shot)) void animate(shot,settings,model,canvas,inputs); });
     }
     const actions = document.createElement("div");
     actions.className = "actions";
@@ -126,7 +130,8 @@
     generate.type = "button";
     generate.className = "button primary";
     generate.textContent = running.has(shot) ? pendingText : shot.wanJob ? "继续查询视频" : canvas || queueDelivery ? "生成视频" : "生成动画";
-    const inputError = canvas && !inputs.prompt ? "请连接有内容的文本或分镜节点。" : "";
+    const inputError = canvas && !inputs.prompt ? "请连接有内容的文本或分镜节点。" :
+      canvas && model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
     generate.disabled = running.has(shot) || (!shot.wanJob && (canvas ? Boolean(inputError) : !queueDelivery && !canAnimate(shot)));
     generate.onclick = () => void animate(shot,settings,model,canvas,inputs,Boolean(manualJob || queueDelivery));
     if (enabled || manualJob || queueDelivery) actions.append(generate);
@@ -185,7 +190,12 @@
     const refresh = canvas?.render || (()=>{ if (project.shots[selected] === shot) renderAnimation(); });
     if (!shot.wanJob && manual &&
         !window.confirm("将本次提示词和图片提交给漫剧工坊处理。本次提交不扣积分。确认生成？")) return;
-    if (!shot.wanJob && !manual && ((canvas ? !inputs.prompt : !canAnimate(shot)) ||
+    if (!shot.wanJob && !manual && model.id === "h3") {
+      if (!(canvas ? inputs.image && inputs.prompt : canAnimate(shot))) return;
+      if (!window.confirm("用 MiniMax H3 生成约 "+settings.duration+" 秒有声视频？本次使用 LightCC 算力。"+
+        (originalVideo ? "生成成功后将替换现有视频。" : ""))) return;
+    }
+    if (!shot.wanJob && !manual && model.id !== "h3" && ((canvas ? !inputs.prompt : !canAnimate(shot)) ||
         !window.confirm("用" + model.name + "生成 " + settings.resolution + "、" + settings.duration +
           " 秒动画，将预扣 " + estimatedCost(model,settings) + " 积分。生成失败会退回积分。"
           + (originalVideo ? "生成成功后将替换现有视频。" : "") + "确认生成？"))) return;
@@ -208,7 +218,7 @@
           canvas ? Array.from(inputs.prompt).slice(0,model.promptLimit).join("") : animationPrompt(shot,settings,model.promptLimit);
         const payload = manual ? {action:"submit",id:requestId,title:(shot.title || shot.name || "未命名分镜").slice(0,160),
           image,prompt,references,settings} : {action:"create",requestId,image:originalImage,prompt,
-          ...(canvas ? {references:inputs.references} : {}),...settings};
+          ...(canvas && model.id !== "h3" ? {references:inputs.references} : {}),...settings};
         const response = await animationRequest(payload);
         const {job} = await response.json();
         if (!exists()) return;

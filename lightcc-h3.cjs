@@ -5,12 +5,13 @@ const workflow = require("./lightcc-h3-workflow.json");
 
 const sizes = {
   "480P":{"16:9":[864,486],"9:16":[486,864],"1:1":[480,480]},
-  "720P":{"16:9":[1280,720],"9:16":[720,1280],"1:1":[720,720]}
+  "720P":{"16:9":[1280,720],"9:16":[720,1280],"1:1":[720,720]},
+  "1080P":{"16:9":[1920,1080],"9:16":[1080,1920],"1:1":[1080,1080]}
 };
 const model = {
   id:"h3",name:"MiniMax H3 · 管理员试用",min:2,max:12,promptLimit:4000,
-  price:{"480P":[0],"720P":[0]},nativeAudio:true,
-  aspectRatios:["16:9","9:16","1:1"],maxDuration:{"480P":12,"720P":8},sizes
+  price:{"480P":[0],"720P":[0],"1080P":[0]},nativeAudio:true,
+  aspectRatios:["16:9","9:16","1:1"],maxDuration:{"480P":12,"720P":8,"1080P":4},sizes
 };
 
 function resize(image,width,height) {
@@ -71,7 +72,7 @@ function createLightCC(endpoint, secret, request = fetch) {
           Array.from(prompt).length>model.promptLimit || !validSize || audio!==false ||
           !Number.isInteger(duration) || duration<model.min || duration>model.maxDuration[resolution] ||
           (references !== undefined && (!Array.isArray(references) || references.length))) {
-        return reply(400,{error:"请检查 H3 的首帧、提示词、画面比例或时长。480P 最长 12 秒，720P 最长 8 秒。"});
+        return reply(400,{error:"请检查 H3 的首帧、提示词、画面比例或时长。请按所选分辨率支持的时长提交。"});
       }
 
       const now = Date.now();

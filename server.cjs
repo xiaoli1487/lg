@@ -44,7 +44,7 @@ function runCharacterServer() {
         } catch { console.warn("LightCC H3 configuration invalid"); }
       }
       if (creditAdmin && (wanKey || lightcc)) {
-        animation = require("./wan-animation.cjs").createAnimation(wanKey,secret,credits.videoRpc,fetch,lightcc,creditAdmin);
+        animation = require("./wan-animation.cjs").createAnimation(wanKey,secret,credits.videoRpc,fetch,lightcc,creditAdmin,process.env.MANJU_PAUSE_WAN_VIDEO === "1");
         if (wanKey) setInterval(()=>void animation.reconcile(),45000).unref();
       }
     } else {

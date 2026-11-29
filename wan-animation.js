@@ -3,6 +3,7 @@
   const messages = new WeakMap();
   const pendingText = "生成耗时较长，完成后自动显示";
   let enabled = false;
+  let existingJobs = false;
   let manualEnabled = false;
   let deliveryAdmin = false;
   let models = [];
@@ -60,7 +61,7 @@
     workspace.querySelector("[data-wan-animation]")?.remove();
     const tools = workspace.querySelector(".video-tools");
     const shot = project.shots[selected];
-    if (!tools || !shot || (!enabled && !manualEnabled)) return;
+    if (!tools || !shot || (!enabled && !manualEnabled && !(shot.wanJob && existingJobs))) return;
     const panel = document.createElement("div");
     panel.className = "video-tools";
     panel.dataset.wanAnimation = "";
@@ -74,7 +75,7 @@
     const title = document.createElement("span");
     title.textContent = canvas ? canvas.title : "站内生成动画";
     label.append(title);
-    if (!enabled && !manualEnabled) {
+    if (!enabled && !manualEnabled && !(shot.wanJob && existingJobs)) {
       label.append("请登录后使用视频生成。");
       return label;
     }
@@ -82,8 +83,11 @@
     const pendingModel = shot.wanJob && shot.animationSettings?.model;
     const mode = pendingModel || (inputs?.references.length ? "reference" :
       canvas && !inputs.image ? "narrative" : "");
-    const choices = (models.length ? models : [{id:mode || "economy",name:"标准版",min:5,max:5,promptLimit:20000,price:{"480P":[0]}}])
-      .filter(item=>mode ? item.id === mode || (!pendingModel && item.id === "h3" && Boolean(inputs?.image)) : item.id !== "reference");
+    const selected = models.filter(item=>pendingModel ? item.id === pendingModel :
+      !mode ? item.id !== "reference" : item.id === mode || item.id === "h3");
+    const fallback = [{id:pendingModel || mode || "economy",name:shot.wanJob?"已提交任务":"标准版",
+      min:5,max:5,promptLimit:20000,price:{"480P":[0]}}];
+    const choices = selected.length ? selected : shot.wanJob || !models.length ? fallback : [];
     if (!choices.length) {
       label.append("当前视频服务不支持这组输入。");
       return label;
@@ -125,7 +129,7 @@
       (model.id === "h3" ? " · 使用首帧 · 消耗 LightCC 算力" : " · 本次 " + estimatedCost(model,settings) + " 积分");
     const manualJob = shot.wanJob?.startsWith("manual.");
     const queueDelivery = !shot.wanJob && manualEnabled && (!deliveryAdmin || !enabled);
-    if (enabled && !manualJob && !queueDelivery) label.append(info);
+    if (enabled && !shot.wanJob && !queueDelivery) label.append(info);
     if (manualEnabled && shot.wanJob?.startsWith("manual.") && !running.has(shot) && !messages.has(shot)) {
       queueMicrotask(()=>{ if (!messages.has(shot)) void animate(shot,settings,model,canvas,inputs,true); });
     }
@@ -142,7 +146,7 @@
       canvas && model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
     generate.disabled = running.has(shot) || (!shot.wanJob && (canvas ? Boolean(inputError) : !queueDelivery && !canAnimate(shot)));
     generate.onclick = () => void animate(shot,settings,model,canvas,inputs,Boolean(manualJob || queueDelivery));
-    if (enabled || manualJob || queueDelivery) actions.append(generate);
+    if (enabled || manualJob || queueDelivery || (shot.wanJob && existingJobs)) actions.append(generate);
     if (deliveryAdmin && manualEnabled && enabled && !shot.wanJob) {
       const manual = document.createElement("button");
       manual.type = "button";
@@ -236,7 +240,7 @@
       }
       const job = shot.wanJob;
       for (let attempt = 0; manual || attempt < 40; attempt++) {
-        if (!(manual ? manualEnabled : enabled) || !exists()) return;
+        if (!(manual ? manualEnabled : enabled || existingJobs) || !exists()) return;
         const response = await animationRequest({action:"status",job});
         const {state} = await response.json();
         if (state === "failed" || state === "expired") {
@@ -311,7 +315,7 @@
 
   async function checkAccess() {
     const version = ++accessCheck;
-    enabled = manualEnabled = deliveryAdmin = false;
+    enabled = existingJobs = manualEnabled = deliveryAdmin = false;
     renderAnimation();
     const [video,manual] = await Promise.allSettled([
       animationRequest({action:"access"}).then(response=>response.json()),
@@ -320,6 +324,7 @@
     if (version !== accessCheck) return;
     models = video.status === "fulfilled" && Array.isArray(video.value.models) ? video.value.models : [];
     enabled = video.status === "fulfilled" && video.value.enabled === true && models.length>0;
+    existingJobs = video.status === "fulfilled" && video.value.existingJobs === true;
     manualEnabled = manual.status === "fulfilled" && Boolean(manual.value);
     deliveryAdmin = manualEnabled && manual.value.admin === true;
     renderAnimation();

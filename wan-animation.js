@@ -80,15 +80,39 @@
       return label;
     }
     const inputs = canvas?.inputs();
+    if (canvas) {
+      const field = document.createElement("label");
+      field.className = "field";
+      field.append("视频描述（也可连接文本节点）");
+      const description = document.createElement("textarea");
+      description.value = shot.brief || "";
+      description.maxLength = 12000;
+      description.placeholder = "描述人物动作、镜头运动和场景；连接图片时可留空使用自然微动。";
+      description.disabled = running.has(shot) || Boolean(shot.wanJob);
+      description.oninput = () => {
+        shot.brief = description.value;
+        Object.assign(inputs,canvas.inputs());
+        void save();
+        const error = !inputs.prompt ? "请输入视频描述或连接文本、图片节点。" :
+          model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
+        generate.disabled = running.has(shot) || (!shot.wanJob && Boolean(error));
+        status.textContent = error;
+        const manualButton = actions.querySelector(".secondary");
+        if (manualButton) manualButton.disabled = running.has(shot) || Boolean(error);
+      };
+      field.append(description);
+      label.append(field);
+    }
     const pendingModel = shot.wanJob && shot.animationSettings?.model;
     const mode = pendingModel || (inputs?.references.length ? "reference" :
       canvas && !inputs.image ? "narrative" : "");
     const selected = models.filter(item=>pendingModel ? item.id === pendingModel :
-      !mode ? item.id !== "reference" : item.id === mode || item.id === "h3");
+      !mode ? item.id !== "reference" : item.id === mode || item.id === "h3" && Boolean(inputs?.image));
     const fallback = [{id:pendingModel || mode || "economy",name:shot.wanJob?"已提交任务":"标准版",
       min:5,max:5,promptLimit:20000,price:{"480P":[0]}}];
     const choices = selected.length ? selected : shot.wanJob || !models.length ? fallback : [];
     if (!choices.length) {
+      label.querySelector("textarea")?.setAttribute("disabled","");
       label.append("当前视频服务不支持这组输入。");
       return label;
     }
@@ -142,7 +166,7 @@
     generate.type = "button";
     generate.className = "button primary";
     generate.textContent = running.has(shot) ? pendingText : shot.wanJob ? "继续查询视频" : canvas || queueDelivery ? "生成视频" : "生成动画";
-    const inputError = canvas && !inputs.prompt ? "请连接有内容的文本或分镜节点。" :
+    const inputError = canvas && !inputs.prompt ? "请输入视频描述或连接文本、图片节点。" :
       canvas && model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
     generate.disabled = running.has(shot) || (!shot.wanJob && (canvas ? Boolean(inputError) : !queueDelivery && !canAnimate(shot)));
     generate.onclick = () => void animate(shot,settings,model,canvas,inputs,Boolean(manualJob || queueDelivery));
@@ -173,6 +197,14 @@
       summary.textContent = "输入：" + (inputs.prompt ? "文本" : "无文本") +
         (inputs.image ? " · 首帧图" : "") + (inputs.references.length ? " · " + inputs.references.length + " 张参考图" : "");
       label.append(summary);
+      const previews = document.createElement("div");
+      previews.className = "canvas-reference-grid";
+      for (const [index,src] of [inputs.image,...inputs.references].filter(Boolean).entries()) {
+        const image = document.createElement("img");
+        image.src = src; image.alt = inputs.image && index===0 ? "已连接首帧" : "已连接参考图";
+        previews.append(image);
+      }
+      label.append(previews);
       if (inputs.references.length) {
         const hints = document.createElement("small");
         hints.textContent = inputs.references.map((_,index)=>"图" + (index+1) + " · " + inputs.referenceNames[index]).join(" / ");

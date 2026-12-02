@@ -371,7 +371,11 @@
     const referenceSources = new Map(wired("reference").map(source=>[source.image,source.title]));
     const references = [...referenceSources.keys()];
     const referenceNames = [...referenceSources.values()];
-    const prompt = [...new Set(wired("prompt").map(source=>source.text.trim()).filter(Boolean))].join("\n\n");
+    const wiredPrompt = [...new Set(wired("prompt").map(source=>source.text.trim()).filter(Boolean))].join("\n\n");
+    const prompt = node.kind === "video"
+      ? [wiredPrompt,node.brief?.trim()].filter(Boolean).join("\n\n") ||
+        (image || references.length ? "保持图片中的人物、服装和场景一致，让人物自然微动，镜头平稳，避免变形和突然切换场景。" : "")
+      : wiredPrompt;
     return {image,references,referenceNames,prompt};
   }
 
@@ -421,6 +425,11 @@
       if (!linkFrom) linkFrom = node.id;
       else if (linkFrom !== node.id) {
         if (node.kind === "video" || node.generator) {
+          const source = board.nodes.find(item=>item.id===linkFrom);
+          if (node.kind === "video" && source) {
+            connect(linkFrom,node,canConnect(source,"frame") ? "frame" : "prompt");
+            return;
+          }
           showMessage("请点目标节点左侧的输入口。");
           return;
         }
@@ -1065,8 +1074,10 @@
     wireDrag = null;
     if (!moved) return;
     const port = document.elementFromPoint(event.clientX,event.clientY)?.closest("[data-canvas-input]");
-    const node = board.nodes.find(item=>item.id === port?.closest("[data-node]")?.dataset.node);
-    if (node) connect(from,node,port.dataset.canvasInput);
+    const hitCard = document.elementFromPoint(event.clientX,event.clientY)?.closest("[data-node]");
+    const node = board.nodes.find(item=>item.id === (port?.closest("[data-node]")?.dataset.node || hitCard?.dataset.node));
+    const sourceNode = board.nodes.find(item=>item.id===from);
+    if (node && (port || node.kind === "video")) connect(from,node,port?.dataset.canvasInput || (canConnect(sourceNode,"frame") ? "frame" : "prompt"));
     else {
       const hit = document.elementFromPoint(event.clientX,event.clientY);
       const source = board.nodes.find(item=>item.id===from);

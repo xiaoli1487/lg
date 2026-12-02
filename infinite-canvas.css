@@ -207,3 +207,9 @@
 .canvas-status { margin-right:auto; }
 .canvas-card[data-category="场景"] img,.canvas-card[data-category="角色"] img,.canvas-card[data-category="参考"] img { object-fit:contain; }
 @media(max-width:600px){.canvas-map{width:88px;height:50px}.canvas-count{font-size:10px}.canvas-bottom{flex-wrap:wrap}}
+
+.canvas-reference-dialog { width:min(620px,calc(100% - 24px)); }
+.canvas-reference-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(125px,1fr)); gap:10px; margin-top:12px; }
+.canvas-reference-grid .button { display:flex; flex-direction:column; white-space:normal; overflow-wrap:anywhere; }
+.canvas-reference-grid img { width:100%; height:90px; object-fit:contain; }
+.canvas-reference-grid [aria-pressed="true"] { outline:2px solid var(--accent); background:var(--active); }

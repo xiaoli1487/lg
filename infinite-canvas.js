@@ -142,6 +142,7 @@
     palette.hidden=true;
     if (drag) stopDrag(true);
     if (videoDialog.open) videoDialog.close();
+    if (referenceDialog.open) referenceDialog.close();
     wireDrag = null;
     persist();
     releaseVideos();
@@ -196,6 +197,14 @@
   function draw() {
     if (!board || page.hidden) return;
     const {x,y,z} = board.view;
+    for (const node of board.nodes) {
+      const port = cards.get(node.id)?.querySelector('[data-canvas-input="reference"]');
+      if (port) {
+        const total = board.links.filter(l=>l.to===node.id && l.input==="reference").length;
+        port.textContent = "参考 " + total + "/" + referenceLimit(node);
+        port.title = "管理多张参考图（点击上传或选择，连线也可添加）";
+      }
+    }
     drawMap();
     world.style.transform = "translate(" + x + "px," + y + "px) scale(" + z + ")";
     const spacing = Math.max(10,24 * z);
@@ -277,6 +286,69 @@
     draw();
     persist();
     showMessage(existing >= 0 ? "已断开" + ports[input] + "连接。" : "已连接" + ports[input] + "到"+(target.generator?"图片":"视频")+"节点。");
+  }
+
+  function referenceLimit(node) { return node.generator ? 3 : 5; }
+
+  const referenceDialog = document.createElement("dialog");
+  referenceDialog.className = "canvas-video-dialog canvas-reference-dialog";
+  referenceDialog.setAttribute("aria-label","管理参考图");
+  page.append(referenceDialog);
+  function openReferences(node) {
+    const owner = board;
+    const valid = () => owner === board && owner === project.canvasBoard && owner.nodes.includes(node) && !page.hidden;
+    function refresh() {
+      if (!valid()) { referenceDialog.close(); return; }
+      referenceDialog.replaceChildren();
+      const close = document.createElement("button");
+      close.type = "button"; close.className = "button secondary"; close.textContent = "完成";
+      close.onclick = () => referenceDialog.close();
+      const title = document.createElement("h2");
+      const selected = owner.links.filter(l=>l.to===node.id && l.input==="reference");
+      title.textContent = "参考图 " + selected.length + " / " + referenceLimit(node);
+      const hint = document.createElement("p");
+      hint.textContent = "可多选上传，或点击下方图片添加；点击已选图片可移除。";
+      const upload = document.createElement("input");
+      upload.type = "file"; upload.accept = "image/*"; upload.multiple = true;
+      upload.setAttribute("aria-label","批量上传参考图");
+      upload.disabled = selected.length >= referenceLimit(node);
+      const notice = document.createElement("p"); notice.setAttribute("role","status");
+      upload.onchange = async () => {
+        upload.disabled = true;
+        let added = 0, failed = 0;
+        for (const file of [...upload.files]) {
+          if (!valid()) break;
+          if (owner.nodes.length>=maxCards || owner.links.length>=maxLinks || owner.links.filter(l=>l.to===node.id && l.input==="reference").length>=referenceLimit(node)) break;
+          try {
+            const image = await compressImage(file);
+            if (!valid()) break;
+            if (!isImage(image)) throw Error("invalid image");
+            if (owner.nodes.length>=maxCards || owner.links.length>=maxLinks || owner.links.filter(l=>l.to===node.id && l.input==="reference").length>=referenceLimit(node)) break;
+            const source = add("image",{title:file.name.slice(0,160),image,category:"参考"});
+            if (source) { owner.links.push({from:source.id,to:node.id,input:"reference"}); added++; }
+          } catch { failed++; }
+        }
+        if (!valid()) return;
+        const remaining = upload.files.length-added-failed;
+        render(); persist(); refresh();
+        referenceDialog.querySelector('[role="status"]').textContent = "已添加 " + added + " 张" + (failed ? "，读取失败 " + failed + " 张" : "") + (remaining ? "，容量限制未添加 " + remaining + " 张" : "") + "。";
+      };
+      const grid = document.createElement("div"); grid.className = "canvas-reference-grid";
+      for (const source of owner.nodes.filter(n=>n!==node && canConnect(n,"reference"))) {
+        const chosen = selected.some(l=>l.from===source.id);
+        const button = document.createElement("button"); button.type = "button";
+        button.className = "button secondary"; button.setAttribute("aria-pressed",String(chosen));
+        button.disabled = !chosen && selected.length>=referenceLimit(node);
+        const image = document.createElement("img"); image.src = source.image; image.alt = "";
+        const label = document.createElement("span"); label.textContent = (chosen ? "✓ 移除 · " : "添加 · ") + source.title;
+        button.append(image,label);
+        button.onclick = () => { if (!valid()) return; connect(source.id,node,"reference"); refresh(); };
+        grid.append(button);
+      }
+      referenceDialog.append(close,title,hint,upload,notice,grid);
+    }
+    refresh();
+    if (valid() && !referenceDialog.open) referenceDialog.showModal();
   }
 
   function videoInputs(node) {
@@ -424,7 +496,7 @@
           port.textContent = label;
           port.title = "连接"+label+"；同一条线再次连接可断开";
           port.style.top = portY(input)+"px";
-          port.onclick = ()=>linkFrom ? connect(linkFrom,node,input) : showMessage("先点素材节点右上角的输出圆点。");
+          port.onclick = ()=>linkFrom ? connect(linkFrom,node,input) : input === "reference" ? openReferences(node) : showMessage("先点素材节点右上角的输出圆点。");
           card.append(port);
         }
       }

@@ -64,6 +64,7 @@
   const normalized = new WeakSet();
   const ports = {prompt:"文本",frame:"首帧",reference:"参考图"};
   let wireDrag, inspectedVideo;
+  let linkPaths = [];
   const videoUrls = new Map();
 
   function boardForProject() {
@@ -222,16 +223,20 @@
     const nodes = new Map(board.nodes.map(node=>[node.id,node]));
     ctx.lineWidth = 2;
     ctx.strokeStyle = getComputedStyle(surface).getPropertyValue("--accent").trim() || "#b8a6ff";
+    linkPaths = [];
+    let drawingLink;
     const curve = (ax,ay,bx,by,direction,color) => {
       const bend = Math.max(24,Math.abs(bx-ax)*.42) * direction;
       ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(ax,ay);
-      ctx.bezierCurveTo(ax+bend,ay,bx-bend,by,bx,by);
-      ctx.stroke();
+      const path = new Path2D();
+      path.moveTo(ax,ay);
+      path.bezierCurveTo(ax+bend,ay,bx-bend,by,bx,by);
+      ctx.stroke(path);
+      if (drawingLink) linkPaths.push({link:drawingLink,path});
     };
     const accent = ctx.strokeStyle;
     for (const link of board.links) {
+      drawingLink = link;
       const a = nodes.get(link.from), b = nodes.get(link.to);
       if (!a || !b) continue;
       if (link.input && (b.kind === "video" || b.generator)) {
@@ -243,6 +248,7 @@
           (b.x+(left ? 0 : width))*z+x,(b.y+height/2)*z+y,left ? 1 : -1,accent);
       }
     }
+    drawingLink = null;
     const source = wireDrag && nodes.get(wireDrag.from);
     if (source && wireDrag.moved) {
       const rect = surface.getBoundingClientRect();
@@ -268,10 +274,11 @@
     }
     const existing = board.links.findIndex(link=>link.from === from && link.to === target.id && link.input === input);
     if (existing >= 0) {
-      board.links.splice(existing,1);
+      showMessage("此连接已存在；双击连线可删除。");
+      return;
     } else {
-      if (input === "reference" && board.links.filter(link=>link.to === target.id && link.input === input).length >= (target.generator ? 3 : 5)) {
-        showMessage(target.generator ? "图片节点最多连接 3 张参考图。" : "视频节点最多连接 5 张参考图。");
+      if (input === "reference" && board.links.filter(link=>link.to === target.id && link.input === input).length >= referenceLimit(target)) {
+        showMessage(target.generator ? "图片节点最多连接 9 张参考图。" : "视频节点最多连接 5 张参考图。");
         return;
       }
       const previousFrame = input === "frame" && board.links.findIndex(link=>link.to === target.id && link.input === input);
@@ -288,7 +295,7 @@
     showMessage(existing >= 0 ? "已断开" + ports[input] + "连接。" : "已连接" + ports[input] + "到"+(target.generator?"图片":"视频")+"节点。");
   }
 
-  function referenceLimit(node) { return node.generator ? 3 : 5; }
+  function referenceLimit(node) { return node.generator ? 9 : 5; }
 
   const referenceDialog = document.createElement("dialog");
   referenceDialog.className = "canvas-video-dialog canvas-reference-dialog";
@@ -342,7 +349,12 @@
         const image = document.createElement("img"); image.src = source.image; image.alt = "";
         const label = document.createElement("span"); label.textContent = (chosen ? "✓ 移除 · " : "添加 · ") + source.title;
         button.append(image,label);
-        button.onclick = () => { if (!valid()) return; connect(source.id,node,"reference"); refresh(); };
+        button.onclick = () => {
+          if (!valid()) return;
+          if (chosen) removeLink(owner.links.find(l=>l.from===source.id && l.to===node.id && l.input==="reference"));
+          else connect(source.id,node,"reference");
+          refresh();
+        };
         grid.append(button);
       }
       referenceDialog.append(close,title,hint,upload,notice,grid);
@@ -414,7 +426,7 @@
         }
         const from = linkFrom, to = node.id;
         const existing = board.links.findIndex(link=>(link.from === from && link.to === to) || (link.from === to && link.to === from));
-        if (existing >= 0) board.links.splice(existing,1);
+        if (existing >= 0) { showMessage("此连接已存在；双击连线可删除。"); return; }
         else if (board.links.length < maxLinks) board.links.push({from,to});
         linkFrom = null;
         linking = false;
@@ -494,7 +506,7 @@
           port.className = "canvas-port-in";
           port.dataset.canvasInput = input;
           port.textContent = label;
-          port.title = "连接"+label+"；同一条线再次连接可断开";
+          port.title = "连接"+label+"；双击连线可删除";
           port.style.top = portY(input)+"px";
           port.onclick = ()=>linkFrom ? connect(linkFrom,node,input) : input === "reference" ? openReferences(node) : showMessage("先点素材节点右上角的输出圆点。");
           card.append(port);
@@ -982,13 +994,41 @@
     palette.style.top = clamp(event.clientY-rect.top,0,surface.clientHeight-palette.offsetHeight)+"px";
     palette.firstElementChild.focus();
   }
-  surface.addEventListener("dblclick",showPalette);
+  function linkAt(event) {
+    if (event.target.closest("[data-node],button,.canvas-bottom,.canvas-palette,.canvas-map")) return null;
+    const ctx = lines.getContext("2d");
+    if (!ctx) return null;
+    const rect = surface.getBoundingClientRect();
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.lineWidth = 14;
+    try {
+      for (let i=linkPaths.length-1;i>=0;i--) {
+        const {link,path} = linkPaths[i];
+        if (ctx.isPointInStroke(path,event.clientX-rect.left,event.clientY-rect.top)) return link;
+      }
+      return null;
+    } finally { ctx.restore(); }
+  }
+  function removeLink(link) {
+    if (!link || !board.links.includes(link)) return;
+    board.links.splice(board.links.indexOf(link),1);
+    linking = false; linkFrom = null;
+    updateSelection(); draw(); persist();
+    showMessage("已删除连线，素材保留。");
+  }
+  surface.addEventListener("dblclick",event=>{
+    const link = linkAt(event);
+    if (link) { event.preventDefault(); event.stopPropagation(); removeLink(link); }
+    else showPalette(event);
+  });
   surface.addEventListener("contextmenu",showPalette);
   page.addEventListener("pointerdown",event=>{ if (!palette.contains(event.target)) palette.hidden=true; });
   page.addEventListener("keydown",event=>{ if (event.key==="Escape" && !palette.hidden) {palette.hidden=true;surface.focus();} });
 
   surface.addEventListener("pointerdown",event=>{
     if (page.hidden || (event.button !== 0 && event.button !== 1) || event.target.closest("button,video,.canvas-status,.canvas-map")) return;
+    if (event.button === 0 && linkAt(event)) return;
     const card = event.target.closest("[data-node]");
     if (event.button === 0 && event.target.closest("textarea") && !linking) return;
     const node = event.button === 0 && board.nodes.find(item=>item.id === card?.dataset.node);

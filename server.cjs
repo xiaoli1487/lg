@@ -222,13 +222,13 @@ function runCharacterServer() {
         return reply(200, {screenplay});
       }
       const inputs = req.url === "/shot-image" ? refs : [image];
-      if (!Array.isArray(inputs) || inputs.length > 16 || typeof prompt !== "string" || !prompt.trim() || prompt.length > 20000) return reply(400,{error:"画面描述或参考图格式有误。"});
+      if (!Array.isArray(inputs) || inputs.length > 9 || typeof prompt !== "string" || !prompt.trim() || prompt.length > 20000) return reply(400,{error:"画面描述或参考图格式有误。"});
       const parameters = {model, prompt, size:req.url === "/shot-image" ? "1024x1536" : "1536x1024"};
       if (provider === "deepseek") return reply(400,{error:"请选择支持绘图的平台。",blocked:true});
       const headers = {Authorization:"Bearer " + key};
       let body;
       if (["qwen","qwenpay"].includes(provider)) {
-        if (inputs.length > 3 || inputs.some(src=>typeof src!=="string" || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src))) return reply(400,{error:"绘图支持最多三张 PNG、JPEG 或 WebP 参考图。"});
+        if (inputs.length > 9 || inputs.some(src=>typeof src!=="string" || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(src))) return reply(400,{error:"绘图支持最多九张 PNG、JPEG 或 WebP 参考图。"});
         headers["Content-Type"]="application/json";
         body=JSON.stringify({...parameters,n:1,response_format:shotModel?.format ?? "b64_json",...(inputs.length ? {image:inputs} : {})});
       } else if (inputs.length) {

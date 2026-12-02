@@ -93,8 +93,9 @@
         shot.brief = description.value;
         Object.assign(inputs,canvas.inputs());
         void save();
+        if (!label.querySelector("[data-wan-setting]")) return;
         const error = !inputs.prompt ? "请输入视频描述或连接文本、图片节点。" :
-          model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
+          model.id === "h3" && !queueDelivery && !inputs.image ? "请连接一张首帧图。" : "";
         generate.disabled = running.has(shot) || (!shot.wanJob && Boolean(error));
         status.textContent = error;
         const manualButton = actions.querySelector(".secondary");
@@ -108,12 +109,16 @@
       canvas && !inputs.image ? "narrative" : "");
     const selected = models.filter(item=>pendingModel ? item.id === pendingModel :
       !mode ? item.id !== "reference" : item.id === mode || item.id === "h3" && Boolean(inputs?.image));
-    const fallback = [{id:pendingModel || mode || "economy",name:shot.wanJob?"已提交任务":"标准版",
+    const manualOnly = !shot.wanJob && manualEnabled && !selected.length;
+    const fallback = [{id:pendingModel || mode || "economy",name:shot.wanJob?"已提交任务":"人工制作",
       min:5,max:5,promptLimit:20000,price:{"480P":[0]}}];
-    const choices = selected.length ? selected : shot.wanJob || !models.length ? fallback : [];
+    const choices = selected.length ? selected : shot.wanJob || manualOnly ? fallback : [];
     if (!choices.length) {
-      label.querySelector("textarea")?.setAttribute("disabled","");
-      label.append("当前视频服务不支持这组输入。");
+      label.append(inputs?.references.length
+        ? "当前没有可用的多图参考视频模型。可将一张图片连接到首帧口，或联系管理员检查服务。"
+        : canvas && !inputs.image
+          ? "当前没有可用的文字生视频模型。可以连接一张首帧图使用图生视频，或联系管理员检查文字生视频服务。"
+          : "当前没有匹配的可用视频模型，请联系管理员检查服务。");
       return label;
     }
     const settings = settingsFor(shot,choices);
@@ -152,7 +157,8 @@
       (model.nativeAudio || model.id === "reference" || settings.audio ? "有声" : "无声") +
       (model.id === "h3" ? " · 使用首帧 · 消耗 LightCC 算力" : " · 本次 " + estimatedCost(model,settings) + " 积分");
     const manualJob = shot.wanJob?.startsWith("manual.");
-    const queueDelivery = !shot.wanJob && manualEnabled && (!deliveryAdmin || !enabled);
+    const queueDelivery = !shot.wanJob && manualEnabled && (manualOnly || !deliveryAdmin || !enabled);
+    if (queueDelivery) label.append("人工制作：提交后由工作人员处理，并非模型即时生成，本次提交不扣积分。");
     if (enabled && !shot.wanJob && !queueDelivery) label.append(info);
     if (manualEnabled && shot.wanJob?.startsWith("manual.") && !running.has(shot) && !messages.has(shot)) {
       queueMicrotask(()=>{ if (!messages.has(shot)) void animate(shot,settings,model,canvas,inputs,true); });
@@ -165,13 +171,13 @@
     const generate = document.createElement("button");
     generate.type = "button";
     generate.className = "button primary";
-    generate.textContent = running.has(shot) ? pendingText : shot.wanJob ? "继续查询视频" : canvas || queueDelivery ? "生成视频" : "生成动画";
+    generate.textContent = running.has(shot) ? pendingText : shot.wanJob ? "继续查询视频" : queueDelivery ? "提交人工制作" : canvas ? "生成视频" : "生成动画";
     const inputError = canvas && !inputs.prompt ? "请输入视频描述或连接文本、图片节点。" :
       canvas && model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
     generate.disabled = running.has(shot) || (!shot.wanJob && (canvas ? Boolean(inputError) : !queueDelivery && !canAnimate(shot)));
     generate.onclick = () => void animate(shot,settings,model,canvas,inputs,Boolean(manualJob || queueDelivery));
     if (enabled || manualJob || queueDelivery || (shot.wanJob && existingJobs)) actions.append(generate);
-    if (deliveryAdmin && manualEnabled && enabled && !shot.wanJob) {
+    if (deliveryAdmin && manualEnabled && enabled && !shot.wanJob && !queueDelivery) {
       const manual = document.createElement("button");
       manual.type = "button";
       manual.className = "button secondary";

@@ -22,6 +22,7 @@
     '<button type="button" class="button secondary" data-canvas="image">导入图片</button><input type="file" accept="image/*" multiple hidden>' +
     '<button type="button" class="button secondary" data-canvas="draw">＋ 图片生成节点</button><button type="button" class="button secondary" data-canvas="video">＋ 视频节点</button><button type="button" class="button quiet" data-canvas="upload-video">导入视频</button><input type="file" accept="video/*,.mp4,.webm,.mov" multiple hidden>' +
     '<button type="button" class="button secondary" data-canvas="link" aria-pressed="false">连线</button>' +
+    '<button type="button" class="button secondary" data-canvas="box" aria-pressed="false">框选</button>' +
     '<button type="button" class="button quiet" data-canvas="remove" disabled>删除选中</button></div></div>' +
     '<div class="canvas-surface" tabindex="0" aria-label="画布"><canvas class="canvas-lines" aria-hidden="true"></canvas><div class="canvas-world"></div>' +
     '<div class="canvas-empty"><strong>点「一键导入素材」展开项目工作流</strong><span>双击空白处添加节点，或拖入图片和视频。</span></div>' +
@@ -43,6 +44,11 @@
   page.append(jimengDialog);
 
   const surface = page.querySelector(".canvas-surface");
+  const selectionBox = document.createElement("div");
+  selectionBox.className = "canvas-selection-box";
+  selectionBox.hidden = true;
+  selectionBox.setAttribute("aria-hidden","true");
+  surface.append(selectionBox);
   const map = page.querySelector(".canvas-map");
   const count = page.querySelector(".canvas-count");
   let mapView;
@@ -62,6 +68,8 @@
   const isVideo = value => value instanceof Blob && value.size > 0;
   const kinds = {text:"文本",image:"图片",video:"视频",shot:"分镜"};
   let board, picked, linking = false, linkFrom, drag, saveTimer;
+  let boxMode = false, boxDrag;
+  const boxPicked = new Set();
   const generating = new WeakSet();
   const imageCatalog = JSON.parse(document.querySelector("#shot-image-catalog")?.textContent || "null");
   const cards = new Map();
@@ -129,7 +137,7 @@
   function open() {
     if (!ready || exportJob || !page.hidden) return;
     board = boardForProject();
-    picked = null;
+    pickNode(null);
     linking = false;
     linkFrom = null;
     editor.closest("main").classList.add("canvas-open");
@@ -146,6 +154,8 @@
     if (page.hidden) return;
     palette.hidden=true;
     if (drag) stopDrag(true);
+    setBoxMode(false);
+    pickNode(null);
     if (videoDialog.open) videoDialog.close();
     if (jimengDialog.open) jimengDialog.close();
     if (referenceDialog.open) referenceDialog.close();
@@ -293,7 +303,7 @@
     }
     linking = false;
     linkFrom = null;
-    picked = target.id;
+    pickNode(target.id);
     updateSelection();
     draw();
     persist();
@@ -528,18 +538,27 @@
       ? "查看视频任务" : "生成视频";
   }
 
+  function pickNode(id) {
+    picked = id;
+    boxPicked.clear();
+  }
+
   function updateSelection() {
     for (const [id,card] of cards) {
-      card.classList.toggle("is-selected",id===picked);
+      card.classList.toggle("is-selected",id===picked || boxPicked.has(id));
       card.classList.toggle("is-link-start",id===linkFrom);
     }
-    action("remove").disabled = !picked;
+    action("remove").disabled = !picked && !boxPicked.size;
+    action("remove").textContent = boxPicked.size > 1 ? "删除选中 (" + boxPicked.size + ")" : "删除选中";
     action("link").setAttribute("aria-pressed",String(linking));
-    showMessage(linking ? (linkFrom ? "点选图片或视频节点的输入口。" : "点选连线的起始卡片") : "");
+    action("box").setAttribute("aria-pressed",String(boxMode));
+    surface.classList.toggle("is-box-selecting",boxMode);
+    showMessage(boxPicked.size ? "已框选 " + boxPicked.size + " 个节点。" : boxMode ? "拖动框选节点，再点「删除选中」。" :
+      linking ? (linkFrom ? "点选图片或视频节点的输入口。" : "点选连线的起始卡片") : "");
   }
 
   function interact(node) {
-    picked = node.id;
+    pickNode(node.id);
     if (linking) {
       if (!linkFrom) linkFrom = node.id;
       else if (linkFrom !== node.id) {
@@ -611,12 +630,13 @@
         out.setAttribute("aria-label",node.title+" · 输出");
         out.title = "拖到空白处创建视频，或连接已有视频输入口";
         out.onclick = ()=>{
+          if (boxMode) return;
           linking = linkFrom !== node.id;
           linkFrom = linking ? node.id : null;
           updateSelection();
         };
         out.onpointerdown = event=>{
-          if (event.button === 0) wireDrag = {from:node.id,pointer:event.pointerId,x:event.clientX,y:event.clientY};
+          if (event.button === 0 && !boxMode) wireDrag = {from:node.id,pointer:event.pointerId,x:event.clientX,y:event.clientY};
         };
         card.append(out);
       }
@@ -724,7 +744,7 @@
         card.append(run);
       }
       card.addEventListener("focusin",()=>{
-        if (!linking) { picked = node.id; updateSelection(); }
+        if (!linking && !boxMode) { pickNode(node.id); updateSelection(); }
       });
       cards.set(node.id,card);
       world.append(card);
@@ -753,7 +773,7 @@
     }
     const node = {id:crypto.randomUUID(),kind,x,y,title:"",text:"",image:"",video:null,...payload};
     board.nodes.push(node);
-    picked = node.id;
+    pickNode(node.id);
     return node;
   }
 
@@ -826,7 +846,7 @@
     for (const [item,input] of inputs) board.links.push({from:item.id,to:video.id,input});
     linking=false;
     linkFrom=null;
-    picked=video.id;
+    pickNode(video.id);
     render();
     fit([source,video,...inputs.map(([item])=>item)]);
     showMessage("视频节点已就绪，点「生成视频」准备素材。");
@@ -879,7 +899,7 @@
     for (const item of added) {
       if (board.links.length < maxLinks) board.links.push({from:node.id,to:item.id});
     }
-    picked = node.id;
+    pickNode(node.id);
     render();
     fit([node,...existing,...added]);
     showMessage("已导入" + missing.map(([,title])=>title).join("、") + (shot && !shot.video ? "。本镜暂无视频。" : "。"));
@@ -947,20 +967,70 @@
   }
 
   function removeSelected() {
-    if (!picked) return;
-    const node = board.nodes.find(item=>item.id === picked);
-    if (generating.has(node)) {showMessage("请等待节点生成完成。");return;}
-    if (node?.wanJob || window.manjuCanvasVideo?.isBusy(node)) {
-      showMessage("请先在视频节点中查询任务结果。");
+    const ids = boxPicked.size ? boxPicked : new Set(picked ? [picked] : []);
+    if (!ids.size) return;
+    const selectedNodes = board.nodes.filter(node=>ids.has(node.id));
+    if (selectedNodes.some(node=>generating.has(node) || node.wanJob || window.manjuCanvasVideo?.isBusy(node))) {
+      showMessage("选中节点有未完成的生成任务，请先等待完成或重新框选。");
       return;
     }
-    board.nodes = board.nodes.filter(node=>node.id !== picked);
-    board.links = board.links.filter(link=>link.from !== picked && link.to !== picked);
-    if (picked === linkFrom) linkFrom = null;
-    picked = null;
+    board.nodes = board.nodes.filter(node=>!ids.has(node.id));
+    board.links = board.links.filter(link=>!ids.has(link.from) && !ids.has(link.to));
+    if (ids.has(linkFrom)) linkFrom = null;
+    pickNode(null);
+    setBoxMode(false);
     render();
     persist();
     surface.focus();
+  }
+
+  function setBoxMode(active) {
+    if (boxDrag) finishBox();
+    boxMode = active;
+    if (active) {
+      linking = false;
+      linkFrom = null;
+      pickNode(null);
+    }
+    updateSelection();
+  }
+
+  function boxBounds(x1,y1,x2,y2) {
+    return {left:Math.min(x1,x2),top:Math.min(y1,y2),right:Math.max(x1,x2),bottom:Math.max(y1,y2)};
+  }
+
+  function nodesInBox(nodes,box) {
+    return nodes.filter(node=>node.x < box.right && node.x+width > box.left &&
+      node.y < box.bottom && node.y+height > box.top).map(node=>node.id);
+  }
+
+  function boxPoint(event,rect) {
+    return {x:clamp(event.clientX,rect.left,rect.right),y:clamp(event.clientY,rect.top,rect.bottom)};
+  }
+
+  function drawBox(event) {
+    const rect = surface.getBoundingClientRect();
+    const point = boxPoint(event,rect);
+    const bounds = boxBounds(boxDrag.x-rect.left,boxDrag.y-rect.top,point.x-rect.left,point.y-rect.top);
+    selectionBox.style.left = bounds.left+"px";
+    selectionBox.style.top = bounds.top+"px";
+    selectionBox.style.width = bounds.right-bounds.left+"px";
+    selectionBox.style.height = bounds.bottom-bounds.top+"px";
+    selectionBox.hidden = false;
+  }
+
+  function finishBox(event) {
+    const {pointer,x,y} = boxDrag;
+    boxDrag = null;
+    selectionBox.hidden = true;
+    if (event && Math.abs(event.clientX-x) >= 3 && Math.abs(event.clientY-y) >= 3) {
+      const point = boxPoint(event,surface.getBoundingClientRect());
+      const start = coordinates(x,y), end = coordinates(point.x,point.y);
+      const bounds = boxBounds(start.x,start.y,end.x,end.y);
+      for (const id of nodesInBox(board.nodes,bounds)) boxPicked.add(id);
+    }
+    if (surface.hasPointerCapture(pointer)) surface.releasePointerCapture(pointer);
+    updateSelection();
   }
 
   function stopDrag(finish) {
@@ -1087,7 +1157,13 @@
     persist();
     cards.get(node.id)?.focus();
   };
-  action("link").onclick = ()=>{ linking = !linking; linkFrom = null; updateSelection(); };
+  action("link").onclick = ()=>{
+    if (boxMode || boxPicked.size) { pickNode(null); setBoxMode(false); }
+    linking = !linking;
+    linkFrom = null;
+    updateSelection();
+  };
+  action("box").onclick = ()=>setBoxMode(!boxMode);
   action("remove").onclick = removeSelected;
   action("in").onclick = ()=>zoomTo(board.view.z*1.25);
   action("out").onclick = ()=>zoomTo(board.view.z/1.25);
@@ -1121,6 +1197,7 @@
     palette.append(button);
   }
   function showPalette(event) {
+    if (boxMode) return;
     if (event.target.closest("[data-node],button,.canvas-bottom,.canvas-palette")) return;
     event.preventDefault();
     placement = coordinates(event.clientX,event.clientY);
@@ -1154,6 +1231,7 @@
     showMessage("已删除连线，素材保留。");
   }
   surface.addEventListener("dblclick",event=>{
+    if (boxMode) return;
     const link = linkAt(event);
     if (link) { event.preventDefault(); event.stopPropagation(); removeLink(link); }
     else showPalette(event);
@@ -1164,12 +1242,23 @@
 
   surface.addEventListener("pointerdown",event=>{
     if (page.hidden || (event.button !== 0 && event.button !== 1) || event.target.closest("button,video,.canvas-status,.canvas-map")) return;
+    if (event.button === 0 && boxMode) {
+      if (boxDrag || drag) return;
+      event.preventDefault();
+      surface.focus({preventScroll:true});
+      pickNode(null);
+      boxDrag = {pointer:event.pointerId,x:event.clientX,y:event.clientY};
+      surface.setPointerCapture(event.pointerId);
+      drawBox(event);
+      updateSelection();
+      return;
+    }
     if (event.button === 0 && linkAt(event)) return;
     const card = event.target.closest("[data-node]");
     if (event.button === 0 && event.target.closest("textarea") && !linking) return;
     const node = event.button === 0 && board.nodes.find(item=>item.id === card?.dataset.node);
     if (node) interact(node);
-    else if (event.button === 0) { picked = null; updateSelection(); }
+    else if (event.button === 0) { pickNode(null); updateSelection(); }
     if (linking || (node && !event.target.closest(".canvas-card-head"))) return;
     if (drag) return;
     event.preventDefault();
@@ -1180,6 +1269,7 @@
     surface.classList.add("is-dragging");
   });
   surface.addEventListener("pointermove",event=>{
+    if (boxDrag?.pointer === event.pointerId) { drawBox(event); return; }
     if (wireDrag?.pointer === event.pointerId) {
       wireDrag.moved ||= Math.hypot(event.clientX-wireDrag.x,event.clientY-wireDrag.y)>4;
       if (wireDrag.moved) { wireDrag.x = event.clientX; wireDrag.y = event.clientY; draw(); }
@@ -1216,11 +1306,15 @@
   });
   window.addEventListener("pointercancel",()=>{ if (wireDrag) { wireDrag = null; draw(); } });
   for (const type of ["pointerup","pointercancel","lostpointercapture"]) {
-    surface.addEventListener(type,event=>{ if (drag?.pointer === event.pointerId) stopDrag(true); });
+    surface.addEventListener(type,event=>{
+      if (boxDrag?.pointer === event.pointerId) finishBox(type === "pointerup" ? event : undefined);
+      if (drag?.pointer === event.pointerId) stopDrag(true);
+    });
   }
   surface.addEventListener("wheel",event=>{
     if (event.target.closest("textarea,.canvas-shot p") && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
+    if (boxDrag) return;
     const delta = event.deltaY * (event.deltaMode===1 ? 16 : 1);
     zoomTo(board.view.z*Math.exp(-delta*.0018),event.clientX,event.clientY);
   },{passive:false});
@@ -1237,7 +1331,7 @@
       if (node) setPosition(node,cards.get(node.id));
       draw();
       deferSave();
-    } else if (event.key === "Delete" && picked) {
+    } else if (event.key === "Delete" && (picked || boxPicked.size)) {
       event.preventDefault();
       removeSelected();
     } else if (event.key === "Enter" && linking) {
@@ -1245,6 +1339,9 @@
       if (!target) return;
       event.preventDefault();
       interact(target);
+    } else if (event.key === "Escape" && (boxMode || boxPicked.size)) {
+      pickNode(null);
+      setBoxMode(false);
     } else if (event.key === "Escape" && linking) {
       linking = false; linkFrom = null; updateSelection();
     }

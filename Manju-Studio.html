@@ -392,78 +392,82 @@ function buildDraft(settings, title) {
   return { title: draftTitle, screenplay, shots };
 }
 
-function timeCode(value) {
-  value = Number(value.toFixed(1));
-  const minutes = Math.floor(value / 60);
-  const seconds = value - minutes * 60;
-  const normalized = Number(seconds.toFixed(1));
-  return String(minutes).padStart(2, "0") + ":" + (normalized < 10 ? "0" : "") + normalized;
-}
-
-function timelineScript(title, shots, author) {
+function storyboardText(project, indices) {
+  const {author,shots} = project;
+  const firstIndex = indices[0];
+  const first = shots[firstIndex];
+  if (!first) return "";
+  const selectedShots = indices.map(index=>shots[index]);
+  const bound = (project.roles || []).filter(role=>selectedShots.some(shot=>shot.roleIds?.includes(role.id)));
+  const sceneName = shot => (shot.sceneName || author.location || "").trim();
+  const sameScene = (shot,prior) => Boolean(prior && sceneName(shot) === sceneName(prior));
+  const startPose = (shot,prior) => shot.startPose?.trim() ||
+    (sameScene(shot,prior) && prior.endPose?.trim()) || "沿用本镜已有参考中的起始姿态、朝向和道具位置。";
+  const scenes = [...new Set(selectedShots.map(sceneName).filter(Boolean))];
+  const cast = castNames(author.cast || "");
+  const anchors = bound.length ? bound.map(role=>"- " + role.name + "：" +
+    (role.sheet ? "对应角色三视图。" : role.image ? "对应角色参考图。" : "") +
+    (role.notes?.trim() || "锁定五官、发型、服饰和饰物。")) :
+    ["- 人物：" + (cast.length ? cast.join("、") + "。": "") + "沿用项目中已绑定的人物参考。"];
+  anchors.push("- 场景：" + (scenes.join("；") || "沿用本镜场景设定") + "。保持家具、门窗、道具和光源方位一致。");
+  if (selectedShots.some(shot=>shot.sceneRef)) anchors.push("- 场景参考图用于定位布景、空间轴线和主光方向。");
+  if (selectedShots.some(shot=>shot.visualRef)) anchors.push("- 画面参考图用于对应镜头的姿态、构图或道具。");
   let elapsed = 0;
-  return ["《" + (title || "未命名漫剧") + "》拍摄脚本", ...(author ? ["画面风格：" + styleLabel(author)] : []), "",
-    ...shots.flatMap((shot, index) => {
-      const start = elapsed;
-      elapsed += shot.seconds;
-      const direction = shot.direction?.trim() || "根据本镜对白安排一个动作，接住前镜的人物位置和视线。";
-      const result = [];
-      if (!index || Math.floor(start / 15) !== Math.floor((start - shots[index - 1].seconds) / 15)) {
-        result.push("第 " + (Math.floor(start / 15) + 1) + " 段");
-      }
-      result.push(
-        timeCode(start) + "–" + timeCode(elapsed) + "  第 " + (index + 1) + " 镜 · " + (shot.name || "未命名分镜"),
-        "镜头：" + (framingOptions[shot.framing] || "按首帧构图") + " / " + (movementOptions[shot.motion]?.label || "固定画面"),
-        "画面与动作：" + direction,
-        ...(cameraFocus(shot) ? ["构图：" + cameraFocus(shot)] : []),
-        "对白 / 旁白：" + (shot.line.trim() || "无"),
-        ""
-      );
-      return result;
-    })
-  ].join("\n").trimEnd();
+  const clips = indices.map(index=>{
+    const shot = shots[index], prior = shots[index-1];
+    const start = elapsed;
+    elapsed += shot.seconds;
+    const direction = shot.direction?.trim() || "根据本镜对白安排可见动作，保持人物动作和视线连续。";
+    const framing = framingOptions[shot.framing] || "沿用本镜构图";
+    const movement = shot.cameraOverride || !shot.focus?.trim() ? movementOptions[shot.motion]?.prompt || "保持机位" : "按本镜构图说明执行";
+    const speaker = shot.line?.split("\n").map(line=>line.match(/^([^：:]{1,10})[：:]/)?.[1])
+      .find(name=>name && name !== "旁白");
+    const dialogue = shot.line?.trim();
+    const currentCast = bound.filter(role=>shot.roleIds?.includes(role.id)).map(role=>role.name);
+    return [
+      "[" + start.toFixed(1) + "-" + elapsed.toFixed(1) + "s] [Shot " + (index+1) + "] " + (shot.name || "未命名分镜"),
+      "- 空间承接声明：" + (sameScene(shot,prior) ? "承接上一镜的人物位置、朝向和道具状态。" : "建立本镜场景轴线和人物位置。") +
+        (shot.blocking?.trim() || "") + startPose(shot,prior),
+      "- 前景：" + (shot.composition?.trim() || cameraFocus(shot) || "以前景中已有的道具或遮挡为准。") +
+        (shot.propState?.trim() ? " 道具：" + shot.propState.trim() : ""),
+      "- 背景：" + (sceneName(shot) || "沿用本镜场景参考") + "。" +
+        (shot.lighting?.trim() || "保持已设定的主光方向、阴影与背景地标。") + (shot.ambientMotion?.trim() ? " " + shot.ambientMotion.trim() : ""),
+      "- 主体：" + (currentCast.join("、") || speaker || "依照本镜动作和人物参考确定主体") + "。",
+      "- 机位与运镜：" + movement + "。保持轴线与运动方向连续。",
+      "- 景别：" + framing + "。",
+      "- 角色动作与情绪链：" + direction +
+        (shot.endPose?.trim() ? " 动作落点：" + shot.endPose.trim() : "") +
+        (shot.cut?.trim() ? " 接镜：" + shot.cut.trim() : ""),
+      dialogue ? "- 对白 / 旁白（保持原文）：\n" + dialogue : "- 对白 / 旁白：无。",
+      "- Audio：" + (dialogue ? "按原文录制对白或旁白，" : "") + "环境声与动作音效按本镜内容匹配。"
+    ].join("\n");
+  });
+  return [
+    "[1. STYLE LOCK]",
+    styleLabel(author) + "。" + styleInstructions(author),
+    "制作用途：" + production(author).label + "。" + production(author).brief,
+    "统一人物造型、画幅和光源方向，以当前项目设置和已绑定的参考图为准。",
+    "",
+    "[2. 参考图锚定 / REFERENCE ANCHORS]",
+    ...anchors,
+    "",
+    "[3. 空间与站位声明 / SPATIAL & BLOCKING DECLARATION]",
+    (first.blocking?.trim() || "沿用当前场景的左右方位和人物站位，镜头保持在同一动作轴线侧。") + " " + startPose(first,shots[firstIndex-1]),
+    "",
+    "[4. 正文 / SHOT-BY-SHOT CLIP BODY]",
+    clips.join("\n\n"),
+    "",
+    "[5. NEGATIVE]",
+    "避免人物身份或服装漂移、人物跳位、错误视线、移动光源、额外路人、突然闪切、额外字幕和水印。保留项目明确要求出现的画内文字。"
+  ].join("\n");
 }
 
-function generationPrompt(project, index) {
-  const shot = project.shots[index];
-  const prior = project.shots[index - 1];
-  const previous = prior && (prior.sceneName || "").trim() === (shot.sceneName || "").trim() ? prior : null;
-  const names = castNames(project.author.cast);
-  const speaker = shot.line.split("\n").map(line=>line.match(/^([^：:]{1,10})[：:]/)?.[1]).find(name=>name && name!=="旁白");
-  const cast = names.length ? "角色表：" + names.join("、") + "。沿用参考图里的五官、发型和服饰。只拍本镜需要出场的人，多人同框时保留左右位置。" :
-    "人物：沿用首帧图中的人物、穿着、左右站位和朝向。";
-  const direction = shot.direction?.trim() || "按本镜剧情安排一个可见的小动作，表情和视线有明确变化。";
-  const framing = framingOptions[shot.framing] || "跟随本镜首帧构图";
-  const camera = movementOptions[shot.motion]?.prompt || "保持机位";
-  const focus = cameraFocus(shot);
-  const bound = (project.roles || []).filter(role => shot.roleIds?.includes(role.id));
-  const inheritedPose = previous?.endPose?.trim();
-  const start = shot.startPose?.trim() || inheritedPose || (previous ? "沿用前镜结束时的朝向、手型与道具朝向，视线先到，身体随后反应。" : "以首帧姿态开始，第一拍即可辨认动作主体和注视目标。");
-  const end = shot.endPose?.trim() || (index + 1 < project.shots.length ? "主动作完成，保持人物面向与道具落点约半拍，供下一镜对接。" : "反应落稳，在事件完成后的新状态上结束。");
-  const firstBeat = Math.round(shot.seconds * .25 * 10) / 10;
-  const finalBeat = Math.round(shot.seconds * .8 * 10) / 10;
-  return [
-    "图生视频｜9:16 竖屏｜480p｜目标 " + shot.seconds + " 秒｜" + styleLabel(project.author),
-    "画面风格：" + styleInstructions(project.author),
-    "分镜 " + (index + 1) + "：" + (shot.name || "未命名分镜") + "。以上传的本镜首帧为准。",
-    bound.length ? "本镜出场：" + bound.map(role => role.name).join("、") + "。将以下参考图作为人物身份依据。" : cast,
-    ...bound.map((role, i) => "人物参考" + (i + 1) + "：" + role.name + "，使用" + (role.sheet ? "该角色正面、侧面、背面三视图" : "该角色原始参考图") + "。锁定" + (role.notes?.trim() || "脸型、发际线、发色、服装轮廓、鞋型与饰物所在身体侧") + "。"),
-    "场景：" + (shot.sceneName || project.author.location || "沿用首帧空间") + "。道具和光源位置保持一致。",
-    "制作用途：" + production(project.author).label + "。" + production(project.author).brief,
-    "场面调度：" + (shot.blocking?.trim() || "以首帧的前后遮挡和左右站位为基准；机位留在对话轴线同侧。看向画外的方向与对方上镜的位置对应。"),
-    "光线与空间：" + (shot.lighting?.trim() || "以首帧最亮的一侧作为主光方向，切近景仍保留对应面部阴影和背景地标。人物清晰，背景运动幅度低于主动作。"),
-    ...[shot.composition && "初始构图：" + shot.composition, shot.propState && "道具起始状态：" + shot.propState, shot.ambientMotion && "环境动态：" + shot.ambientMotion].filter(Boolean),
-    "动作节拍：0–" + firstBeat + "秒，" + start + " " + firstBeat + "–" + finalBeat + "秒，" + direction + " 最后至" + shot.seconds + "秒，" + end,
-    "景别与构图：" + framing + "。" + focus + (speaker && shot.framing === "close" ? "镜头优先捕捉" + speaker + "的表情。" : ""),
-    "运镜：" + (shot.cameraOverride || !shot.focus?.trim() ? camera : "按本镜构图说明执行") + "。一个连续镜头，让观众看清动作结果。",
-    "衔接：" + (previous ? "承接前镜「" + (previous.name || "未命名分镜") +
-      "」结束时的人物位置、视线和道具状态。" : "第一秒直接进入本镜动作，保持场景方向清楚。") +
-      (shot.cut?.trim() || shotPlans.find(plan => plan.framing === shot.framing)?.cut || ""),
-    shot.line.trim() ? "对白（保持原字）：「" + shot.line.trim() + "」" +
-      (shot.framing === "detail" ? " 此镜对白可从画外传来，画面仍聚焦局部。" : "") +
-      " 若由后期配音，模型只生画面。" : "本镜无对白。",
-    "避免人物跳位、身份变化、闪切和额外人物。画面不生成字幕，字幕由漫剧工坊添加。"
-  ].join("\n");
+function timelineScript(project) {
+  return storyboardText(project,project.shots.map((_,index)=>index));
+}
+
+function generationPrompt(project,index) {
+  return storyboardText(project,[index]);
 }
 
 "use strict";
@@ -2133,7 +2137,7 @@ function handleAction(action) {
     case "write-only": writeDraft(false); return;
     case "screenplay-board": fromScreenplay(); return;
     case "copy-screenplay": void copyText("剧本", project.screenplay); return;
-    case "script": showText("拍摄脚本", timelineScript(project.title, project.shots, project.author)); return;
+    case "script": showText("拍摄脚本", timelineScript(project)); return;
     case "prompt": void copyText("本镜提示词", generationPrompt(project, selected)); return;
     case "reframe":
       project.shots = planBoard(project.shots);

@@ -857,7 +857,7 @@
   }
 
   function shotText(shot) {
-    return [shot.direction,shot.line].filter((text,index,values)=>text?.trim() && values.indexOf(text) === index).join("\n\n");
+    return generationPrompt(project,project.shots.indexOf(shot));
   }
 
   function shotImage(shot) {

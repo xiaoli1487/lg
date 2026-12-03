@@ -242,7 +242,7 @@
         !window.confirm("将本次提示词和图片提交给漫剧工坊处理。本次提交不扣积分。确认生成？")) return;
     if (!shot.wanJob && !manual && model.id === "h3") {
       if (!(canvas ? inputs.image && inputs.prompt : canAnimate(shot))) return;
-      if (!window.confirm("用 MiniMax H3 生成约 "+settings.duration+" 秒、"+settings.aspectRatio+" "+settings.resolution+" 的有声视频？本次使用 LightCC 算力。"+
+      if (!window.confirm("用 seedace2.0 生成约 "+settings.duration+" 秒、"+settings.aspectRatio+" "+settings.resolution+" 的有声视频？本次使用 LightCC 算力。"+
         (originalVideo ? "生成成功后将替换现有视频。" : ""))) return;
     }
     if (!shot.wanJob && !manual && model.id !== "h3" && ((canvas ? !inputs.prompt : !canAnimate(shot)) ||

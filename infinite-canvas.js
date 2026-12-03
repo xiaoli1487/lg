@@ -37,6 +37,10 @@
   videoDialog.innerHTML = '<form method="dialog"><button class="button quiet">返回画布</button></form><div class="canvas-video-settings"></div>';
   page.append(videoDialog);
   const videoSettings = videoDialog.querySelector(".canvas-video-settings");
+  const jimengDialog = document.createElement("dialog");
+  jimengDialog.className = "canvas-video-dialog";
+  jimengDialog.setAttribute("aria-label","网页生成");
+  page.append(jimengDialog);
 
   const surface = page.querySelector(".canvas-surface");
   const map = page.querySelector(".canvas-map");
@@ -143,6 +147,7 @@
     palette.hidden=true;
     if (drag) stopDrag(true);
     if (videoDialog.open) videoDialog.close();
+    if (jimengDialog.open) jimengDialog.close();
     if (referenceDialog.open) referenceDialog.close();
     wireDrag = null;
     persist();
@@ -385,6 +390,126 @@
     if (!videoDialog.open) videoDialog.showModal();
   }
 
+  function openJimeng(node) {
+    const owner = board;
+    const video = node.kind === "video";
+    const inputs = videoInputs(node);
+    const model = video ? "seedace2.0mini" : "Seedream 5.5";
+    const current = () => owner === board && owner === project.canvasBoard && owner.nodes.includes(node) && !page.hidden;
+    const busy = () => generating.has(node) || node.wanJob || window.manjuCanvasVideo?.isBusy(node);
+    const button = (label, handler) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "button secondary";
+      el.textContent = label;
+      el.onclick = handler;
+      return el;
+    };
+    const close = document.createElement("form");
+    close.method = "dialog";
+    const back = document.createElement("button");
+    back.className = "button quiet";
+    back.textContent = "返回画布";
+    close.append(back);
+    const heading = document.createElement("h2");
+    heading.textContent = model;
+    const hint = document.createElement("p");
+    hint.textContent = video
+      ? "在即梦网页选择 Seedance 2.0 Mini（720P），开启「0积分畅用」，确认价格是 0 后提交。"
+      : "在即梦网页选择 Seedream 5.5（1.5K），开启「0积分畅用」，确认价格是 0 后提交。";
+    const prompt = document.createElement("textarea");
+    prompt.setAttribute("aria-label","生成提示词");
+    prompt.placeholder = "输入提示词";
+    prompt.value = (video ? inputs.prompt : [inputs.prompt,node.brief].filter(Boolean).join("\n\n")).trim();
+    const notice = document.createElement("p");
+    notice.setAttribute("role","status");
+    const copy = button("复制提示词",async ()=>{
+      if (!prompt.value.trim()) {notice.textContent = "请先填写提示词。"; return;}
+      try {
+        await navigator.clipboard.writeText(prompt.value.trim());
+        notice.textContent = "已复制提示词。";
+      } catch {
+        prompt.select();
+        notice.textContent = "提示词已选中，请按 Ctrl+C 复制。";
+      }
+    });
+    const visit = document.createElement("a");
+    visit.className = "button secondary";
+    visit.href = "https://jimeng.jianying.com/ai-tool/home/?type=" + (video ? "video" : "image");
+    visit.target = "_blank";
+    visit.rel = "noopener noreferrer";
+    visit.textContent = "打开生成网页";
+    const refs = document.createElement("div");
+    const images = [...new Set([inputs.image,...inputs.references].filter(Boolean))];
+    if (images.length) {
+      const label = document.createElement("p");
+      label.textContent = "保存参考图，然后在生成网页上传。";
+      refs.append(label);
+      images.forEach((image,index)=>{
+        const link = document.createElement("a");
+        link.className = "button quiet";
+        link.href = image;
+        link.download = "参考图-" + (index+1) + "." + image.split(/[\/;]/)[1];
+        link.textContent = (image === inputs.image ? "保存首帧" : "保存参考图 " + (index+1));
+        refs.append(link);
+      });
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = video ? "video/*,.mp4,.webm,.mov" : "image/*";
+    input.hidden = true;
+    const importButton = button(video ? "导回生成的视频" : "导回生成的图片",()=>input.click());
+    input.onchange = async ()=>{
+      const file = input.files[0];
+      input.value = "";
+      if (!file || !current()) return;
+      if (busy()) {notice.textContent = "此节点还有生成任务，请先处理完。"; return;}
+      if ((video ? node.video : node.image) && !window.confirm("要替换此节点的现有成品吗？")) return;
+      importButton.disabled = true;
+      try {
+        if (mediaKind(file) !== (video ? "video" : "image")) throw Error("请选择对应类型的成品文件。");
+        let payload;
+        if (video) {
+          const clip = await loadClip(file);
+          const duration = finite(clip.video.duration);
+          releaseClip(clip);
+          payload = {video:file,videoName:file.name,videoPoster:inputs.image,videoDuration:duration};
+        } else {
+          const image = await compressImage(file);
+          if (!isImage(image)) throw Error("图片不可用。");
+          payload = {image};
+        }
+        if (!current() || !jimengDialog.open || !jimengDialog.contains(input)) return;
+        if (busy()) throw Error("此节点还有生成任务，请先处理完。");
+        Object.assign(node,payload);
+        cards.get(node.id)?.remove();
+        cards.delete(node.id);
+        if (videoUrls.has(node.id)) URL.revokeObjectURL(videoUrls.get(node.id));
+        videoUrls.delete(node.id);
+        render();
+        await save();
+        notice.textContent = "已导回原节点。";
+      } catch (error) {
+        notice.textContent = error.message || "无法读取或保存成品。";
+      } finally {
+        importButton.disabled = false;
+      }
+    };
+    const other = button(video ? "其他视频设置" : "使用积分生成图片",()=>{
+      jimengDialog.close();
+      if (video) openVideo(node);
+      else void generateContent(node);
+    });
+    const content = document.createElement("div");
+    content.className = "canvas-jimeng-settings";
+    const actions = document.createElement("div");
+    actions.className = "canvas-jimeng-actions";
+    actions.append(copy,visit,importButton,other);
+    content.append(heading,hint,prompt,refs,actions,input,notice);
+    jimengDialog.replaceChildren(close,content);
+    if (!jimengDialog.open) jimengDialog.showModal();
+  }
+
   function renderVideoSettings() {
     const node = inspectedVideo;
     if (!node) return;
@@ -506,7 +631,7 @@
         generate.type = "button";
         generate.className = "button primary canvas-extract";
         generate.textContent = "生成视频";
-        generate.onclick = ()=>openVideo(node);
+        generate.onclick = ()=>node.wanJob ? openVideo(node) : openJimeng(node);
         if (!node.generator) card.append(generate);
         for (const [input,label] of Object.entries(ports)) {
           if (node.generator && input === "frame") continue;
@@ -593,7 +718,7 @@
         run.className="button primary canvas-extract";
         run.textContent=generating.has(node)?"生成中…":imageMode?"生成分镜图":"生成剧本";
         run.disabled=generating.has(node);
-        run.onclick=()=>generateContent(node);
+        run.onclick=()=>imageMode ? openJimeng(node) : generateContent(node);
         card.append(run);
       }
       card.addEventListener("focusin",()=>{

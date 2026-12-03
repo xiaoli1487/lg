@@ -9,7 +9,7 @@ const sizes = {
   "1080P":{"16:9":[1920,1080],"9:16":[1080,1920],"1:1":[1080,1080]}
 };
 const model = {
-  id:"h3",name:"MiniMax H3 · 管理员试用",min:2,max:15,promptLimit:4000,
+  id:"h3",name:"seedace2.0",min:2,max:15,promptLimit:4000,
   price:{"480P":[0],"720P":[0],"1080P":[0]},nativeAudio:true,
   aspectRatios:["16:9","9:16","1:1"],maxDuration:{"480P":15,"720P":15,"1080P":15},sizes
 };

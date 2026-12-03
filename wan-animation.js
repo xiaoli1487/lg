@@ -69,7 +69,42 @@
     tools.before(panel);
   }
 
+  const jimengVideo = {id:"seedance2.0mini",name:"Seedance 2.0 Mini",min:5,max:5,price:{"720P":[0]}};
+
+  function canvasVideoForm(shot, canvas) {
+    const inputs = canvas.inputs();
+    const panel = document.createElement("div");
+    panel.className = "canvas-video-options";
+    const heading = document.createElement("h2");
+    heading.textContent = shot.wanJob || running.has(shot) ? "视频任务" : "生成视频";
+    const settings = settingsFor(shot,[jimengVideo]);
+    const busy = running.has(shot);
+    const pending = Boolean(shot.wanJob);
+    const model = selectField("模型",[[jimengVideo.id,jimengVideo.name]],jimengVideo.id,true,()=>{});
+    const resolution = selectField("分辨率",Object.keys(jimengVideo.price).map(value=>[value,value]),
+      settings.resolution,busy || pending,value=>{ settings.resolution = value; });
+    const submit = document.createElement("button");
+    submit.type = "button";
+    submit.className = "button primary";
+    submit.textContent = busy ? "处理中…" : pending ? "继续查询视频" : "提交生成";
+    submit.disabled = busy || !manualEnabled;
+    const status = document.createElement("p");
+    status.setAttribute("role","status");
+    status.textContent = !manualEnabled ? "视频服务暂不可用，请登录后重试。" : messages.get(shot) ||
+      (pending ? "等待成片交付，完成后会显示在原节点。" : "");
+    submit.onclick = ()=>{
+      if (!pending && !inputs.prompt) {
+        status.textContent = "请先连接文本、分镜或图片素材。";
+        return;
+      }
+      void animate(shot,settings,jimengVideo,canvas,inputs,true);
+    };
+    panel.append(heading,model,resolution,submit,status);
+    return panel;
+  }
+
   function generationForm(shot, canvas) {
+    if (canvas && (!shot.wanJob || shot.wanJob.startsWith("manual."))) return canvasVideoForm(shot,canvas);
     const label = document.createElement("div");
     label.className = "field";
     const title = document.createElement("span");
@@ -238,7 +273,7 @@
     const originalImage = canvas ? (shot.wanJob ? shot.pendingPoster || "" : inputs.image || inputs.references[0] || "") : shot.image;
     const exists = canvas?.exists || (()=>project.shots.includes(shot));
     const refresh = canvas?.render || (()=>{ if (project.shots[selected] === shot) renderAnimation(); });
-    if (!shot.wanJob && manual &&
+    if (!shot.wanJob && manual && model.id !== jimengVideo.id &&
         !window.confirm("将本次提示词和图片提交给漫剧工坊处理。本次提交不扣积分。确认生成？")) return;
     if (!shot.wanJob && !manual && model.id === "h3") {
       if (!(canvas ? inputs.image && inputs.prompt : canAnimate(shot))) return;

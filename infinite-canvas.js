@@ -392,9 +392,7 @@
 
   function openJimeng(node) {
     const owner = board;
-    const video = node.kind === "video";
     const inputs = videoInputs(node);
-    const model = video ? "seedace2.0mini" : "Seedream 5.5";
     const current = () => owner === board && owner === project.canvasBoard && owner.nodes.includes(node) && !page.hidden;
     const busy = () => generating.has(node) || node.wanJob || window.manjuCanvasVideo?.isBusy(node);
     const button = (label, handler) => {
@@ -412,15 +410,13 @@
     back.textContent = "返回画布";
     close.append(back);
     const heading = document.createElement("h2");
-    heading.textContent = video ? "即梦视频" : model;
+    heading.textContent = "Seedream 5.5";
     const hint = document.createElement("p");
-    hint.textContent = video
-      ? "在即梦网页选择 Seedance 2.0 Mini（720P），开启「0积分畅用」，确认价格是 0 后提交。"
-      : "在即梦网页选择 Seedream 5.5（1.5K），开启「0积分畅用」，确认价格是 0 后提交。";
+    hint.textContent = "在即梦网页选择 Seedream 5.5（1.5K），开启「0积分畅用」，确认价格是 0 后提交。";
     const prompt = document.createElement("textarea");
     prompt.setAttribute("aria-label","生成提示词");
     prompt.placeholder = "输入提示词";
-    prompt.value = (video ? inputs.prompt : [inputs.prompt,node.brief].filter(Boolean).join("\n\n")).trim();
+    prompt.value = [inputs.prompt,node.brief].filter(Boolean).join("\n\n").trim();
     const notice = document.createElement("p");
     notice.setAttribute("role","status");
     const copy = button("复制提示词",async ()=>{
@@ -435,17 +431,15 @@
     });
     const visit = document.createElement("a");
     visit.className = "button secondary";
-    visit.href = "https://jimeng.jianying.com/ai-tool/home/?type=" + (video ? "video" : "image");
+    visit.href = "https://jimeng.jianying.com/ai-tool/home/?type=image";
     visit.target = "_blank";
     visit.rel = "noopener noreferrer";
-    visit.textContent = video ? "打开即梦网页" : "打开生成网页";
-    if (video) visit.classList.replace("secondary","primary");
+    visit.textContent = "打开生成网页";
     const refs = document.createElement("div");
     const images = [...new Set([inputs.image,...inputs.references].filter(Boolean))];
     if (images.length) {
       const label = document.createElement("p");
       label.textContent = "保存参考图，到即梦网页上传。";
-      if (video) refs.className = "canvas-jimeng-references";
       refs.append(label);
       images.forEach((image,index)=>{
         const link = document.createElement("a");
@@ -458,32 +452,23 @@
     }
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = video ? "video/*,.mp4,.webm,.mov" : "image/*";
+    input.accept = "image/*";
     input.hidden = true;
-    const importButton = button(video ? "导回生成的视频" : "导回生成的图片",()=>input.click());
+    const importButton = button("导回生成的图片",()=>input.click());
     input.onchange = async ()=>{
       const file = input.files[0];
       input.value = "";
       if (!file || !current()) return;
       if (busy()) {notice.textContent = "此节点还有生成任务，请先处理完。"; return;}
-      if ((video ? node.video : node.image) && !window.confirm("要替换此节点的现有成品吗？")) return;
+      if (node.image && !window.confirm("要替换此节点的现有成品吗？")) return;
       importButton.disabled = true;
       try {
-        if (mediaKind(file) !== (video ? "video" : "image")) throw Error("请选择对应类型的成品文件。");
-        let payload;
-        if (video) {
-          const clip = await loadClip(file);
-          const duration = finite(clip.video.duration);
-          releaseClip(clip);
-          payload = {video:file,videoName:file.name,videoPoster:inputs.image,videoDuration:duration};
-        } else {
-          const image = await compressImage(file);
-          if (!isImage(image)) throw Error("图片不可用。");
-          payload = {image};
-        }
+        if (mediaKind(file) !== "image") throw Error("请选择图片文件。");
+        const image = await compressImage(file);
+        if (!isImage(image)) throw Error("图片不可用。");
         if (!current() || !jimengDialog.open || !jimengDialog.contains(input)) return;
         if (busy()) throw Error("此节点还有生成任务，请先处理完。");
-        Object.assign(node,payload);
+        node.image = image;
         cards.get(node.id)?.remove();
         cards.delete(node.id);
         if (videoUrls.has(node.id)) URL.revokeObjectURL(videoUrls.get(node.id));
@@ -497,37 +482,16 @@
         importButton.disabled = false;
       }
     };
-    const other = button(video ? "站内视频生成" : "使用积分生成图片",()=>{
+    const other = button("使用积分生成图片",()=>{
       jimengDialog.close();
-      if (video) openVideo(node);
-      else void generateContent(node);
+      void generateContent(node);
     });
     const content = document.createElement("div");
     content.className = "canvas-jimeng-settings";
     const actions = document.createElement("div");
     actions.className = "canvas-jimeng-actions";
-    if (video) {
-      const prepare = document.createElement("div");
-      prepare.className = "canvas-jimeng-step";
-      const promptLabel = document.createElement("label");
-      promptLabel.textContent = "准备提示词和参考图";
-      promptLabel.htmlFor = prompt.id = "canvas-jimeng-video-prompt";
-      prepare.append(promptLabel,prompt,copy);
-      if (images.length) prepare.append(refs);
-      const submit = document.createElement("div");
-      submit.className = "canvas-jimeng-step";
-      const submitLabel = document.createElement("strong");
-      submitLabel.textContent = "在即梦手动提交";
-      submit.append(submitLabel,hint,visit);
-      const footer = document.createElement("div");
-      footer.className = "canvas-jimeng-actions canvas-jimeng-video-footer";
-      other.className = "button quiet";
-      footer.append(importButton,other);
-      content.append(heading,prepare,submit,footer,input,notice);
-    } else {
-      actions.append(copy,visit,importButton,other);
-      content.append(heading,hint,prompt,refs,actions,input,notice);
-    }
+    actions.append(copy,visit,importButton,other);
+    content.append(heading,hint,prompt,refs,actions,input,notice);
     jimengDialog.replaceChildren(close,content);
     if (!jimengDialog.open) jimengDialog.showModal();
   }
@@ -561,7 +525,7 @@
 
   function updateVideoAction(node, button = cards.get(node.id)?.querySelector(".canvas-video-action")) {
     if (button) button.textContent = node.wanJob || window.manjuCanvasVideo?.isBusy(node)
-      ? "查看视频任务" : "即梦视频";
+      ? "查看视频任务" : "生成视频";
   }
 
   function updateSelection() {
@@ -662,7 +626,7 @@
           generate.type = "button";
           generate.className = "button primary canvas-extract canvas-video-action";
           updateVideoAction(node,generate);
-          generate.onclick = ()=>node.wanJob || window.manjuCanvasVideo?.isBusy(node) ? openVideo(node) : openJimeng(node);
+          generate.onclick = ()=>openVideo(node);
           card.append(generate);
         }
         for (const [input,label] of Object.entries(ports)) {
@@ -865,7 +829,7 @@
     picked=video.id;
     render();
     fit([source,video,...inputs.map(([item])=>item)]);
-    showMessage("视频节点已就绪，点「即梦视频」准备素材。");
+    showMessage("视频节点已就绪，点「生成视频」准备素材。");
   }
 
   function shotText(shot) {
@@ -1029,7 +993,7 @@
     if (!node) return;
     render();
     fit();
-    showMessage("把素材节点的输出连到视频节点，再点「即梦视频」。");
+    showMessage("把素材节点的输出连到视频节点，再点「生成视频」。");
   };
   let imagePlacement;
   for (const kind of ["image","video"]) {

@@ -110,6 +110,26 @@
       addImage(image,"首帧图");
       references.forEach((src,index)=>addImage(src,"参考图 "+(index+1)));
       if (job.state !== "pending") return;
+      if (settings.model === "seedance2.0mini") {
+        const copy = button("复制提示词",async ()=>{
+          try {
+            await navigator.clipboard.writeText(prompt);
+            status.textContent = "已复制提示词。";
+          } catch {
+            text.select();
+            status.textContent = "提示词已选中，请按 Ctrl+C 复制。";
+          }
+        });
+        const visit = element("a","打开即梦网页");
+        visit.className = "button primary";
+        visit.href = "https://jimeng.jianying.com/ai-tool/home/?type=video";
+        visit.target = "_blank";
+        visit.rel = "noopener noreferrer";
+        const actions = element("div");
+        actions.className = "actions";
+        actions.append(copy,visit);
+        content.append(element("p","在即梦选择 Seedance 2.0 Mini 和 "+settings.resolution+"，确认费用后手动提交。"),actions);
+      }
       const file = element("input");
       file.type = "file";
       file.accept = "video/mp4,.mp4";

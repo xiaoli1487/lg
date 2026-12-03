@@ -211,19 +211,10 @@
 .canvas-jimeng-settings textarea { width:100%; min-height:110px; resize:vertical; }
 .canvas-jimeng-settings a.button { display:inline-flex; text-decoration:none; }
 .canvas-jimeng-actions { display:flex; flex-wrap:wrap; gap:8px; }
-.canvas-jimeng-step {
-  display:grid;
-  justify-items:start;
-  gap:8px;
-  padding:12px;
-  border:1px solid var(--line);
-  border-radius:8px;
-}
-.canvas-jimeng-step label, .canvas-jimeng-step strong { font-weight:700; }
-.canvas-jimeng-step p { color:var(--muted); }
-.canvas-jimeng-references { display:flex; flex-wrap:wrap; gap:5px; }
-.canvas-jimeng-references p { flex-basis:100%; }
-.canvas-jimeng-video-footer { justify-content:space-between; }
+.canvas-video-options { display:grid; gap:12px; }
+.canvas-video-options h2, .canvas-video-options p { margin:0; }
+.canvas-video-options select { width:100%; }
+.canvas-video-options [role="status"]:empty { display:none; }
 .canvas-jimeng-settings [role="status"]:empty { display:none; }
 
 .canvas-shot-actions { display:flex; gap:4px; padding:4px; }

@@ -7,7 +7,7 @@ const dialog = document.createElement("dialog");
 dialog.setAttribute("aria-labelledby","account-title");
 dialog.innerHTML = `<form style="padding:1.25rem;min-width:min(320px,75vw)">
   <div class="dialog-title"><h2 id="account-title">登录工坊</h2><button type="button" class="icon-button" data-close aria-label="关闭">×</button></div>
-  <label class="field">邮箱<input name="email" type="email" autocomplete="email" required></label>
+  <label class="field"><span data-login-label>邮箱</span><input name="email" type="email" autocomplete="email" required></label>
   <label class="field" data-password>密码<input name="password" type="password" autocomplete="current-password" required></label>
   <p role="status" aria-live="polite"></p>
   <button class="button primary" type="submit">登录</button>
@@ -85,8 +85,7 @@ inviteForm.hidden = true;
 inviteForm.className = "inspector-body";
 inviteForm.innerHTML = `
   <h3>开通试运营账号</h3>
-  <label class="field">客户邮箱<input name="email" type="email" required maxlength="254"></label>
-  <button class="button primary" type="submit">开通账号</button>
+  <button class="button primary" type="submit">生成随机账号</button>
   <details>
     <summary>重置已有客户的密码</summary>
     <label class="field">客户账号编号（User UID）<input name="resetUid" maxlength="36"></label>
@@ -124,6 +123,10 @@ function display(next) {
   password.disabled = !secret;
   password.autocomplete = ["register","recovery"].includes(mode) ? "new-password" : "current-password";
   password.minLength = password.autocomplete === "new-password" ? 8 : 1;
+  const numberLogin = inviteOnly && mode === "login";
+  email.type = numberLogin ? "text" : "email";
+  email.autocomplete = numberLogin ? "username" : "email";
+  form.querySelector("[data-login-label]").textContent = numberLogin ? "账号号码或原邮箱" : "邮箱";
   email.disabled = account || mode === "recovery";
   email.parentElement.hidden = email.disabled;
   password.parentElement.hidden = !secret;
@@ -134,7 +137,7 @@ function display(next) {
   change.textContent = mode === "login" ? "注册账号" : "返回登录";
   reset.hidden = inviteOnly || mode !== "login";
   changePassword.hidden = !(account && inviteOnly);
-  status.textContent = account ? auth.currentUser?.email || "" : "";
+  status.textContent = account ? auth.currentUser?.accountNumber || auth.currentUser?.email || "" : "";
   walletStatus.hidden = !(account && creditMode);
   packageList.hidden = true;
   rechargePanel.hidden = true;
@@ -269,7 +272,7 @@ giftForm.onsubmit = async event => {
 
 inviteForm.onsubmit = async event => {
   event.preventDefault();
-  await submitInvite({email:inviteForm.elements.email.value.trim()});
+  await submitInvite({});
 };
 resetInvite.onclick = async () => {
   const resetUid = inviteForm.elements.resetUid.value.trim();
@@ -306,7 +309,8 @@ async function submitInvite(input) {
     if (!response.ok) throw new Error(data.error || "开户失败。");
     if (!dialog.open || mode !== "account" || auth.currentUser?.uid !== user.uid) return;
     inviteForm.reset();
-    inviteResult.value = "登录网址："+location.origin+"\n邮箱："+data.email+"\n初始密码："+data.password+"\n账号编号："+data.uid;
+    const username = data.accountNumber ? "登录号码："+data.accountNumber : "邮箱："+data.email;
+    inviteResult.value = "登录网址："+location.origin+"\n"+username+"\n密码："+data.password+"\n账号编号："+data.uid;
     inviteResult.hidden = false;
     copyInvite.hidden = false;
     inviteResult.scrollIntoView({block:"nearest"});
@@ -382,6 +386,7 @@ async function initialize() {
       const previousUid = auth.currentUser?.uid;
       auth.currentUser = session?.user ? {
         uid:session.user.id, email:session.user.email,
+        accountNumber:/^([0-9]{12})@accounts\.manju\.invalid$/.exec(session.user.email || "")?.[1],
         getIdToken:async () => {
           const current = (await unwrap(client.auth.getSession())).session;
           if (current?.user.id !== session.user.id) throw Error("请重新登录。");
@@ -395,7 +400,8 @@ async function initialize() {
     auth = {currentUser:null};
     sdk = {
       async signOut() { await unwrap(client.auth.signOut()); update(null); },
-      async signInWithEmailAndPassword(_,email,password) {
+      async signInWithEmailAndPassword(_,login,password) {
+        const email = inviteOnly && /^[0-9]{12}$/.test(login) ? login+"@accounts.manju.invalid" : login;
         update((await unwrap(client.auth.signInWithPassword({email,password}))).session);
       },
       async createUserWithEmailAndPassword(_,email,password) {
@@ -469,7 +475,7 @@ form.onsubmit = async event => {
       if (!auth.currentUser) status.textContent = "请查收验证邮件，验证邮箱后登录。";
     }
   } catch (error) {
-    status.textContent = ({"auth/too-many-requests":"操作频繁，请稍后重试。","auth/email-already-in-use":"邮箱已注册，请登录或找回密码。","auth/weak-password":"密码强度不足，请换一个密码。","auth/invalid-credential":"邮箱或密码有误。","auth/network-request-failed":"连接失败，请检查网络。"})[error.code] || "账号操作失败，请稍后重试。";
+    status.textContent = ({"auth/too-many-requests":"操作频繁，请稍后重试。","auth/email-already-in-use":"邮箱已注册，请登录或找回密码。","auth/weak-password":"密码强度不足，请换一个密码。","auth/invalid-credential":"账号或密码有误。","invalid_credentials":"账号或密码有误。","auth/network-request-failed":"连接失败，请检查网络。"})[error.code] || "账号操作失败，请稍后重试。";
   } finally { submit.disabled = change.disabled = reset.disabled = false; }
 };
 init().catch(()=>{});

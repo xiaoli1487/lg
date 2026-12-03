@@ -1,4 +1,4 @@
-const { randomBytes, randomUUID } = require("node:crypto");
+const { randomBytes, randomInt, randomUUID } = require("node:crypto");
 const { packages, creditError } = require("./credits.cjs");
 const isUuid = value => typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
@@ -29,7 +29,7 @@ function createSupabaseCredits(url, publicKey, secret, costs, {inviteOnly = fals
     if (response.status === 401 || response.status === 403) throw creditError(401,"请重新登录后使用积分。");
     if (!response.ok) throw creditError(503,"账号服务暂不可用。");
     const user = await response.json();
-    if (!user.id || user.is_anonymous || !user.email_confirmed_at) throw creditError(403,"请先验证登录邮箱。");
+    if (!user.id || user.is_anonymous || !user.email_confirmed_at) throw creditError(403,"请先完成账号验证。");
     if (inviteOnly && user.id !== administrator && user.app_metadata?.manju_invited !== true) {
       throw creditError(403,"该账号尚未获得试运营邀请。");
     }
@@ -54,27 +54,28 @@ function createSupabaseCredits(url, publicKey, secret, costs, {inviteOnly = fals
         method:"PUT",headers:adminHeaders(),body:JSON.stringify({password})
       });
       if (!updated.ok) throw creditError(502,"密码重置失败，请稍后重试。");
-      return {uid:customer.id,email:customer.email,password};
-    }
-    const email = typeof input?.email === "string" ? input.email.trim() : "";
-    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw creditError(400,"请输入有效的客户邮箱。");
+      const accountNumber = /^([0-9]{12})@accounts\.manju\.invalid$/.exec(customer.email || "")?.[1];
+      return {uid:customer.id,...(accountNumber ? {accountNumber} : {email:customer.email}),password};
     }
     const password = randomBytes(18).toString("base64url");
-    const response = await call("/auth/v1/admin/users",{
-      method:"POST",headers:adminHeaders(),
-      body:JSON.stringify({email,password,email_confirm:true,app_metadata:{manju_invited:true}})
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(()=>({}));
-      if (error.error_code === "email_exists" || error.error_code === "user_already_exists") {
-        throw creditError(409,"该邮箱已有账号，请到 Supabase 用户管理核对。");
+    for (let attempt=0; attempt<5; attempt++) {
+      const accountNumber = String(randomInt(100000000000,1000000000000));
+      const email = accountNumber + "@accounts.manju.invalid";
+      const response = await call("/auth/v1/admin/users",{
+        method:"POST",headers:adminHeaders(),
+        body:JSON.stringify({email,password,email_confirm:true,app_metadata:{manju_invited:true}})
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(()=>({}));
+        if (["email_exists","user_already_exists"].includes(failure.error_code || failure.code)) continue;
+        throw creditError(502,"开户失败，请稍后重试。");
       }
-      throw creditError(502,"开户失败，请核对 Supabase 配置后重试。");
+      const result = await response.json();
+      const user = result.user ?? result;
+      if (!user.id) throw creditError(502,"未收到账号编号，请核对开户结果。");
+      return {uid:user.id,accountNumber,password};
     }
-    const user = await response.json();
-    if (!user.id) throw creditError(502,"未收到账号编号，请在 Supabase 核对开户结果。");
-    return {uid:user.id,email,password};
+    throw creditError(503,"暂时无法分配账号号码，请再试一次。");
   }
   async function reserve(uid, route, points = costs[route]) {
     const units = points * 10;

@@ -412,7 +412,7 @@
     back.textContent = "返回画布";
     close.append(back);
     const heading = document.createElement("h2");
-    heading.textContent = model;
+    heading.textContent = video ? "即梦视频" : model;
     const hint = document.createElement("p");
     hint.textContent = video
       ? "在即梦网页选择 Seedance 2.0 Mini（720P），开启「0积分畅用」，确认价格是 0 后提交。"
@@ -438,12 +438,14 @@
     visit.href = "https://jimeng.jianying.com/ai-tool/home/?type=" + (video ? "video" : "image");
     visit.target = "_blank";
     visit.rel = "noopener noreferrer";
-    visit.textContent = "打开生成网页";
+    visit.textContent = video ? "打开即梦网页" : "打开生成网页";
+    if (video) visit.classList.replace("secondary","primary");
     const refs = document.createElement("div");
     const images = [...new Set([inputs.image,...inputs.references].filter(Boolean))];
     if (images.length) {
       const label = document.createElement("p");
-      label.textContent = "保存参考图，然后在生成网页上传。";
+      label.textContent = "保存参考图，到即梦网页上传。";
+      if (video) refs.className = "canvas-jimeng-references";
       refs.append(label);
       images.forEach((image,index)=>{
         const link = document.createElement("a");
@@ -495,7 +497,7 @@
         importButton.disabled = false;
       }
     };
-    const other = button(video ? "其他视频设置" : "使用积分生成图片",()=>{
+    const other = button(video ? "站内视频生成" : "使用积分生成图片",()=>{
       jimengDialog.close();
       if (video) openVideo(node);
       else void generateContent(node);
@@ -504,8 +506,28 @@
     content.className = "canvas-jimeng-settings";
     const actions = document.createElement("div");
     actions.className = "canvas-jimeng-actions";
-    actions.append(copy,visit,importButton,other);
-    content.append(heading,hint,prompt,refs,actions,input,notice);
+    if (video) {
+      const prepare = document.createElement("div");
+      prepare.className = "canvas-jimeng-step";
+      const promptLabel = document.createElement("label");
+      promptLabel.textContent = "准备提示词和参考图";
+      promptLabel.htmlFor = prompt.id = "canvas-jimeng-video-prompt";
+      prepare.append(promptLabel,prompt,copy);
+      if (images.length) prepare.append(refs);
+      const submit = document.createElement("div");
+      submit.className = "canvas-jimeng-step";
+      const submitLabel = document.createElement("strong");
+      submitLabel.textContent = "在即梦手动提交";
+      submit.append(submitLabel,hint,visit);
+      const footer = document.createElement("div");
+      footer.className = "canvas-jimeng-actions canvas-jimeng-video-footer";
+      other.className = "button quiet";
+      footer.append(importButton,other);
+      content.append(heading,prepare,submit,footer,input,notice);
+    } else {
+      actions.append(copy,visit,importButton,other);
+      content.append(heading,hint,prompt,refs,actions,input,notice);
+    }
     jimengDialog.replaceChildren(close,content);
     if (!jimengDialog.open) jimengDialog.showModal();
   }
@@ -516,7 +538,10 @@
     const context = {
       title:node.title,container:videoSettings,inputs:()=>videoInputs(node),
       exists:()=>project.canvasBoard === board && board.nodes.includes(node),
-      render:()=>{ if (videoDialog.open && inspectedVideo === node) renderVideoSettings(); },
+      render:()=>{
+        updateVideoAction(node);
+        if (videoDialog.open && inspectedVideo === node) renderVideoSettings();
+      },
       completed:()=>{
         const card = cards.get(node.id);
         if (!card) return;
@@ -533,6 +558,11 @@
   }
 
   window.addEventListener("manju-video-access",()=>{ if (videoDialog.open) renderVideoSettings(); });
+
+  function updateVideoAction(node, button = cards.get(node.id)?.querySelector(".canvas-video-action")) {
+    if (button) button.textContent = node.wanJob || window.manjuCanvasVideo?.isBusy(node)
+      ? "查看视频任务" : "即梦视频";
+  }
 
   function updateSelection() {
     for (const [id,card] of cards) {
@@ -606,7 +636,7 @@
       setPosition(node,card);
       const head = document.createElement("div");
       head.className = "canvas-card-head";
-      head.textContent = (node.category || kinds[node.kind]) + " · " + node.title;
+      head.textContent = node.kind === "video" ? node.title : (node.category || kinds[node.kind]) + " · " + node.title;
       head.title = node.title;
       card.setAttribute("aria-label",node.title);
       card.append(head);
@@ -627,18 +657,21 @@
         card.append(out);
       }
       if (node.kind === "video" || node.generator) {
-        const generate = document.createElement("button");
-        generate.type = "button";
-        generate.className = "button primary canvas-extract";
-        generate.textContent = "生成视频";
-        generate.onclick = ()=>node.wanJob ? openVideo(node) : openJimeng(node);
-        if (!node.generator) card.append(generate);
+        if (node.kind === "video") {
+          const generate = document.createElement("button");
+          generate.type = "button";
+          generate.className = "button primary canvas-extract canvas-video-action";
+          updateVideoAction(node,generate);
+          generate.onclick = ()=>node.wanJob || window.manjuCanvasVideo?.isBusy(node) ? openVideo(node) : openJimeng(node);
+          card.append(generate);
+        }
         for (const [input,label] of Object.entries(ports)) {
           if (node.generator && input === "frame") continue;
           const port = document.createElement("button");
           port.type = "button";
           port.className = "canvas-port-in";
           port.dataset.canvasInput = input;
+          port.setAttribute("aria-label","连接" + label);
           port.textContent = label;
           port.title = "连接"+label+"；双击连线可删除";
           port.style.top = portY(input)+"px";
@@ -671,7 +704,12 @@
           image.src = node.image;
           image.alt = "";
           image.draggable = false;
-          card.append(image);
+          card.insertBefore(image,card.querySelector(".canvas-video-action"));
+        } else if (node.kind === "video") {
+          const placeholder = document.createElement("div");
+          placeholder.className = "canvas-video-placeholder";
+          placeholder.textContent = "待导入视频";
+          card.insertBefore(placeholder,card.querySelector(".canvas-video-action"));
         }
         if (node.kind === "shot") {
           const details = document.createElement("p");
@@ -827,7 +865,7 @@
     picked=video.id;
     render();
     fit([source,video,...inputs.map(([item])=>item)]);
-    showMessage("视频节点已就绪，点「生成视频」查看素材和设置。");
+    showMessage("视频节点已就绪，点「即梦视频」准备素材。");
   }
 
   function shotText(shot) {
@@ -991,7 +1029,7 @@
     if (!node) return;
     render();
     fit();
-    showMessage("把素材节点的输出连到视频节点，再点「生成视频」。");
+    showMessage("把素材节点的输出连到视频节点，再点「即梦视频」。");
   };
   let imagePlacement;
   for (const kind of ["image","video"]) {

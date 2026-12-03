@@ -108,7 +108,7 @@ function runCharacterServer() {
       catch (error) { return reply(error.status || 503,{error:error.status ? error.message : "暂时无法查询积分。"}); }
     }
     const manualPath = req.url.split("?")[0];
-    if (manualVideo && req.method === "POST" && ["/manual-video","/manual-video/upload"].includes(manualPath) && req.headers.origin === origin) {
+    if (manualVideo && req.method === "POST" && ["/manual-video","/manual-video/upload","/manual-video/upscale"].includes(manualPath) && req.headers.origin === origin) {
       try {
         const uid = await credits.identify(req);
         return await manualVideo.handle(req,res,reply,uid,new URL(req.url,origin));

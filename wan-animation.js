@@ -71,35 +71,58 @@
 
   const jimengVideo = {id:"seedance2.0mini",name:"Seedance 2.0 Mini",min:5,max:5,price:{"720P":[0]}};
 
+  const minimaxVideo = {id:"h3",name:"Seedance 2.0（MiniMax H3）",min:2,max:15,
+    price:{"720P":[0],"480P":[0],"1080P":[0]}};
+
   function canvasVideoForm(shot, canvas) {
     const inputs = canvas.inputs();
     const panel = document.createElement("div");
     panel.className = "canvas-video-options";
     const heading = document.createElement("h2");
-    heading.textContent = shot.wanJob || running.has(shot) ? "视频任务" : "生成视频";
-    const settings = settingsFor(shot,[jimengVideo]);
     const busy = running.has(shot);
     const pending = Boolean(shot.wanJob);
-    const model = selectField("模型",[[jimengVideo.id,jimengVideo.name]],jimengVideo.id,true,()=>{});
-    const resolution = selectField("分辨率",Object.keys(jimengVideo.price).map(value=>[value,value]),
-      settings.resolution,busy || pending,value=>{ settings.resolution = value; });
+    heading.textContent = pending || busy ? "视频任务" : "生成视频";
+    const directH3 = enabled && models.find(model=>model.id === minimaxVideo.id);
+    const h3 = {...minimaxVideo,...(directH3 || {}),name:minimaxVideo.name};
+    const choices = [jimengVideo,h3];
+    let model = choices.find(choice=>choice.id === shot.animationSettings?.model) || jimengVideo;
+    let settings = settingsFor(shot,[model]);
     const submit = document.createElement("button");
     submit.type = "button";
     submit.className = "button primary";
     submit.textContent = busy ? "处理中…" : pending ? "继续查询视频" : "提交生成";
-    submit.disabled = busy || !manualEnabled;
     const status = document.createElement("p");
     status.setAttribute("role","status");
-    status.textContent = !manualEnabled ? "视频服务暂不可用，请登录后重试。" : messages.get(shot) ||
-      (pending ? "等待成片交付，完成后会显示在原节点。" : "");
+    const usesQueue = ()=>pending || model.id !== h3.id || !directH3;
+    const updateStatus = (message = "")=>{
+      const unavailable = usesQueue() && !manualEnabled;
+      submit.disabled = busy || unavailable;
+      status.textContent = unavailable ? "视频服务暂不可用，请登录后重试。" : message;
+    };
+    const resolutionField = ()=>selectField("分辨率",Object.keys(model.price).map(value=>[value,value]),
+      settings.resolution,busy || pending,value=>{ settings.resolution = value; });
+    let resolution = resolutionField();
+    const modelField = selectField("模型",choices.map(choice=>[choice.id,choice.name]),model.id,busy || pending,value=>{
+      model = choices.find(choice=>choice.id === value);
+      settings = settingsFor(shot,[model]);
+      const next = resolutionField();
+      resolution.replaceWith(next);
+      resolution = next;
+      updateStatus();
+    });
+    updateStatus(messages.get(shot) || (pending ? "等待成片交付，完成后会显示在原节点。" : ""));
     submit.onclick = ()=>{
-      if (!pending && !inputs.prompt) {
-        status.textContent = "请先连接文本、分镜或图片素材。";
+      if (!pending && model.id === h3.id && !inputs.image) {
+        updateStatus("MiniMax H3 需要连接一张首帧图。");
         return;
       }
-      void animate(shot,settings,jimengVideo,canvas,inputs,true);
+      if (!pending && !inputs.prompt) {
+        updateStatus("请先连接文本、分镜或图片素材。");
+        return;
+      }
+      void animate(shot,settings,model,canvas,inputs,usesQueue());
     };
-    panel.append(heading,model,resolution,submit,status);
+    panel.append(heading,modelField,resolution,submit,status);
     return panel;
   }
 

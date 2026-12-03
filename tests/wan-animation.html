@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>画布视频表单回归测试</title>
+<div id="workspace"></div>
+<div id="fixture"></div>
+<pre id="results">测试中…</pre>
+<script>
+const workspace = document.querySelector("#workspace");
+const fixture = document.querySelector("#fixture");
+const project = {shots:[]};
+const selected = 0;
+const results = document.querySelector("#results");
+const h3 = {id:"h3",name:"H3",min:5,max:5,promptLimit:1000,price:{"480P":[10]}};
+const frame = "data:image/png;base64,AA==";
+const submitted = [];
+let access = [];
+let admin = false;
+let downloads = 0;
+const save = async () => {};
+const download = () => { downloads++; };
+const requestGeneration = async (route, payload) => {
+  if (payload.action === "access") return Response.json(route === "/manual-video"
+    ? {admin} : {models:access,enabled:access.length > 0});
+  if (route !== "/manual-video") throw Error("unexpected route: " + route);
+  if (payload.action === "submit") {
+    submitted.push(payload);
+    return Response.json({job:"manual.mock"});
+  }
+  return Response.json({state:"expired"});
+};
+window.confirm = () => true;
+</script>
+<script src="../wan-animation.js"></script>
+<script>
+function check(condition, message) {
+  if (!condition) throw Error(message);
+}
+function button(label) {
+  return [...fixture.querySelectorAll("button")].find(node=>node.textContent === label);
+}
+function edit(prompt) {
+  const field = fixture.querySelector("textarea");
+  field.value = prompt;
+  field.dispatchEvent(new Event("input",{bubbles:true}));
+}
+function form(shot, source) {
+  fixture.replaceChildren(window.manjuCanvasVideo.generationForm(shot,{
+    title:"测试视频",container:fixture,inputs:()=>({
+      image:source.image || "",references:[],referenceNames:[],
+      prompt:shot.brief.trim() || (source.image ? "自然微动" : "")
+    }),
+    render:()=>{},exists:()=>true
+  }));
+}
+function setAccess(models, isAdmin) {
+  access = models;
+  admin = isAdmin;
+  return new Promise(resolve => {
+    window.addEventListener("manju-video-access",resolve,{once:true});
+    window.dispatchEvent(new Event("manju-account-change"));
+  });
+}
+window.addEventListener("load",async()=>{
+  const failures = [];
+  const test = async (name, run) => {
+    try { await run(); }
+    catch (error) { failures.push(name + ": " + error.message); }
+  };
+
+  await test("纯文本人工制作首次打开即可提交，编辑后保持可用",async()=>{
+    await setAccess([h3],false);
+    form({brief:"人物抬头"}, {});
+    check(button("提交人工制作")?.disabled === false,"初次打开错误要求首帧");
+    edit("人物回头");
+    check(!button("提交人工制作").disabled,"编辑后错误要求首帧");
+    button("提交人工制作").click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    check(submitted.at(-1)?.image === "" && submitted.at(-1)?.prompt === "人物回头","提交未使用更新后的纯文本");
+  });
+
+  await test("首帧失效时 H3 自动生成与人工交付分别校验",async()=>{
+    await setAccess([h3],true);
+    const source = {image:frame};
+    form({brief:"人物抬头"},source);
+    check(button("生成视频")?.disabled === false,"有首帧时自动生成应可用");
+    check(button("加入交付队列")?.disabled === false,"有首帧时人工交付应可用");
+    source.image = "";
+    edit("人物回头");
+    check(button("生成视频").disabled,"H3 自动生成必须有首帧");
+    check(fixture.querySelector('[role="status"]').textContent === "请连接一张首帧图。","缺少首帧提示");
+    check(!button("加入交付队列").disabled,"人工交付不应套用 H3 首帧限制");
+  });
+
+  await test("清空描述不影响已有 MP4，输入摘要随描述变化",async()=>{
+    await setAccess([h3],false);
+    form({brief:"人物抬头",video:new Blob(["video"],{type:"video/mp4"}),videoName:"动画-测试.mp4"},{});
+    edit("");
+    check(button("提交人工制作").disabled,"空描述不能提交");
+    check(!button("下载 MP4").disabled,"清空描述不应禁用已有视频下载");
+    button("下载 MP4").click();
+    check(downloads === 1,"下载按钮没有触发下载");
+    check(fixture.textContent.includes("输入：无文本"),"摘要应该显示无文本");
+    edit("再次输入描述");
+    check(!button("提交人工制作").disabled,"恢复描述应重新启用提交");
+    check(fixture.textContent.includes("输入：文本"),"摘要应该显示文本");
+  });
+
+  results.dataset.status = failures.length ? "fail" : "pass";
+  results.textContent = failures.length ? failures.join("\n") : "3 项测试通过";
+});
+</script>

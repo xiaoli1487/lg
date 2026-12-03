@@ -80,6 +80,7 @@
       return label;
     }
     const inputs = canvas?.inputs();
+    let updateCanvasValidation;
     if (canvas) {
       const field = document.createElement("label");
       field.className = "field";
@@ -93,13 +94,7 @@
         shot.brief = description.value;
         Object.assign(inputs,canvas.inputs());
         void save();
-        if (!label.querySelector("[data-wan-setting]")) return;
-        const error = !inputs.prompt ? "请输入视频描述或连接文本、图片节点。" :
-          model.id === "h3" && !queueDelivery && !inputs.image ? "请连接一张首帧图。" : "";
-        generate.disabled = running.has(shot) || (!shot.wanJob && Boolean(error));
-        status.textContent = error;
-        const manualButton = actions.querySelector(".secondary");
-        if (manualButton) manualButton.disabled = running.has(shot) || Boolean(error);
+        updateCanvasValidation?.();
       };
       field.append(description);
       label.append(field);
@@ -172,17 +167,16 @@
     generate.type = "button";
     generate.className = "button primary";
     generate.textContent = running.has(shot) ? pendingText : shot.wanJob ? "继续查询视频" : queueDelivery ? "提交人工制作" : canvas ? "生成视频" : "生成动画";
-    const inputError = canvas && !inputs.prompt ? "请输入视频描述或连接文本、图片节点。" :
-      canvas && model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "";
-    generate.disabled = running.has(shot) || (!shot.wanJob && (canvas ? Boolean(inputError) : !queueDelivery && !canAnimate(shot)));
+    if (!canvas) generate.disabled = running.has(shot) || (!shot.wanJob && !queueDelivery && !canAnimate(shot));
     generate.onclick = () => void animate(shot,settings,model,canvas,inputs,Boolean(manualJob || queueDelivery));
     if (enabled || manualJob || queueDelivery || (shot.wanJob && existingJobs)) actions.append(generate);
+    let manual;
     if (deliveryAdmin && manualEnabled && enabled && !shot.wanJob && !queueDelivery) {
-      const manual = document.createElement("button");
+      manual = document.createElement("button");
       manual.type = "button";
       manual.className = "button secondary";
       manual.textContent = "加入交付队列";
-      manual.disabled = running.has(shot) || Boolean(inputError);
+      manual.disabled = running.has(shot);
       manual.onclick = ()=>void animate(shot,settings,model,canvas,inputs,true);
       actions.append(manual);
     }
@@ -197,11 +191,21 @@
     const status = document.createElement("small");
     status.setAttribute("role","status");
     status.textContent = messages.get(shot) || (shot.wanJob ? pendingText + "。点击「继续查询视频」可恢复自动查询。" :
-      canvas ? inputError : queueDelivery || canAnimate(shot) ? "" : "先生成或导入本镜首帧图。");
+      canvas || queueDelivery || canAnimate(shot) ? "" : "先生成或导入本镜首帧图。");
     if (canvas) {
       const summary = document.createElement("small");
-      summary.textContent = "输入：" + (inputs.prompt ? "文本" : "无文本") +
-        (inputs.image ? " · 首帧图" : "") + (inputs.references.length ? " · " + inputs.references.length + " 张参考图" : "");
+      updateCanvasValidation = (initial = false) => {
+        const promptError = inputs.prompt ? "" : "请输入视频描述或连接文本、图片节点。";
+        const inputError = promptError ||
+          (!queueDelivery && model.id === "h3" && !inputs.image ? "请连接一张首帧图。" : "");
+        const busy = running.has(shot);
+        generate.disabled = busy || (!shot.wanJob && Boolean(inputError));
+        if (manual) manual.disabled = busy || Boolean(promptError);
+        if (!shot.wanJob && (!initial || !status.textContent)) status.textContent = inputError;
+        summary.textContent = "输入：" + (inputs.prompt ? "文本" : "无文本") +
+          (inputs.image ? " · 首帧图" : "") + (inputs.references.length ? " · " + inputs.references.length + " 张参考图" : "");
+      };
+      updateCanvasValidation(true);
       label.append(summary);
       const previews = document.createElement("div");
       previews.className = "canvas-reference-grid";

@@ -97,7 +97,7 @@
       if (request !== epoch) return;
       const {prompt,image,references,settings} = job.inputs;
       status.textContent = job.state === "pending" ? "" : "任务已处理。";
-      const modelName = {"seedance2.0mini":"Seedance 2.0 Mini",h3:"Seedance 2.0（MiniMax H3）"}[settings.model];
+      const modelName = {"seedance2.0mini":"Seedance 2.0 Mini",h3:"Seedance 2.0"}[settings.model];
       const description = [modelName,settings.resolution,settings.duration ? settings.duration+" 秒" : "",
         settings.audio ? "有声" : ""].filter(Boolean).join(" · ");
       const text = element("textarea");

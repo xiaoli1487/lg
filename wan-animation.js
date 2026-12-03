@@ -71,7 +71,7 @@
 
   const jimengVideo = {id:"seedance2.0mini",name:"Seedance 2.0 Mini",min:5,max:5,price:{"720P":[0]}};
 
-  const minimaxVideo = {id:"h3",name:"Seedance 2.0（MiniMax H3）",min:2,max:15,
+  const minimaxVideo = {id:"h3",name:"Seedance 2.0",min:2,max:15,
     price:{"720P":[0],"480P":[0],"1080P":[0]}};
 
   function canvasVideoForm(shot, canvas) {
@@ -93,7 +93,7 @@
     submit.textContent = busy ? "处理中…" : pending ? "继续查询视频" : "提交生成";
     const status = document.createElement("p");
     status.setAttribute("role","status");
-    const usesQueue = ()=>pending || model.id !== h3.id || !directH3;
+    const usesQueue = ()=>pending || model.id !== h3.id || !directH3 || !inputs.image;
     const updateStatus = (message = "")=>{
       const unavailable = usesQueue() && !manualEnabled;
       submit.disabled = busy || unavailable;
@@ -112,10 +112,6 @@
     });
     updateStatus(messages.get(shot) || (pending ? "等待成片交付，完成后会显示在原节点。" : ""));
     submit.onclick = ()=>{
-      if (!pending && model.id === h3.id && !inputs.image) {
-        updateStatus("MiniMax H3 需要连接一张首帧图。");
-        return;
-      }
       if (!pending && !inputs.prompt) {
         updateStatus("请先连接文本、分镜或图片素材。");
         return;

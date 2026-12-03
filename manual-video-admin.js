@@ -235,19 +235,19 @@
       const file = element("input");
       file.type = "file";
       file.accept = "video/mp4,.mp4";
-      file.setAttribute("aria-label","选择 MP4 成片");
+      file.setAttribute("aria-label","选择 MP4 成片，最多 500 MB");
+      let uploadId;
+      file.onchange = ()=>{ uploadId = undefined; };
       const deliver = button("上传并交付",async ()=>{
         const clip = file.files[0];
-        if (!clip || clip.size > 40*1024*1024 || !/\.mp4$/i.test(clip.name)) {
-          status.textContent = "请选择 40 MB 以内的 MP4。";
+        if (!clip || clip.size < 12 || clip.size > 500*1024*1024 || !/\.mp4$/i.test(clip.name)) {
+          status.textContent = "请选择 500 MB 以内的 MP4 成片。";
           return;
         }
-        await finish("正在上传成片…",async ()=>{
-          const token = await window.manjuAccountToken();
-          await read(await fetch("/manual-video/upload?id="+encodeURIComponent(id),{
-            method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"video/mp4"},body:clip
-          }));
-        },"成片已交付。");
+        uploadId ||= crypto.randomUUID();
+        file.disabled = true;
+        try { await finish("正在上传成片…",()=>deliverVideo(id,clip,uploadId),"成片已交付。"); }
+        finally { file.disabled = false; }
       });
       const fail = button("标记无法完成",async ()=>{
         if (!window.confirm("将此任务标记为无法完成？客户可以重新提交。")) return;
@@ -255,6 +255,28 @@
       });
       content.append(file,deliver,fail);
     } catch (error) { if (request === epoch) status.textContent = error.message; }
+  }
+
+  async function deliverVideo(id,clip,uploadId) {
+    const token = await window.manjuAccountToken();
+    const headers = {Authorization:"Bearer "+token,"Content-Type":"video/mp4"};
+    if (clip.size <= 40*1024*1024) {
+      await read(await fetch("/manual-video/upload?id="+encodeURIComponent(id),{method:"POST",headers,body:clip}));
+      return;
+    }
+    const state = await send({action:"begin-delivery",id,uploadId,size:clip.size});
+    if (state.state === "ready") return;
+    const uploaded = new Set(state.uploaded);
+    const count = Math.ceil(clip.size/state.chunkSize);
+    for (let part=0; part<count; part++) {
+      if (uploaded.has(part)) continue;
+      status.textContent = "正在上传成片 " + part + " / " + count + " 段…";
+      const query = new URLSearchParams({id,upload:uploadId,part});
+      const body = clip.slice(part*state.chunkSize,Math.min((part+1)*state.chunkSize,clip.size));
+      await read(await fetch("/manual-video/upload?"+query,{method:"POST",headers,body}));
+    }
+    status.textContent = "正在核对并交付成片…";
+    await send({action:"finish-delivery",id,uploadId});
   }
 
   async function finish(waiting,operation,done) {

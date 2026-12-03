@@ -23,7 +23,8 @@
     '<button type="button" class="button secondary" data-canvas="draw">＋ 图片生成节点</button><button type="button" class="button secondary" data-canvas="video">＋ 视频节点</button><button type="button" class="button quiet" data-canvas="upload-video">导入视频</button><input type="file" accept="video/*,.mp4,.webm,.mov" multiple hidden>' +
     '<button type="button" class="button secondary" data-canvas="link" aria-pressed="false">连线</button>' +
     '<button type="button" class="button secondary" data-canvas="box" aria-pressed="false">框选</button>' +
-    '<button type="button" class="button quiet" data-canvas="remove" disabled>删除选中</button></div></div>' +
+    '<button type="button" class="button quiet" data-canvas="remove" disabled>删除选中</button>' +
+    '<button type="button" class="button quiet" data-canvas="undo" aria-keyshortcuts="Control+Z Meta+Z" title="撤销删除（Ctrl+Z）" disabled>撤销删除</button></div></div>' +
     '<div class="canvas-surface" tabindex="0" aria-label="画布"><canvas class="canvas-lines" aria-hidden="true"></canvas><div class="canvas-world"></div>' +
     '<div class="canvas-empty"><strong>点「一键导入素材」展开项目工作流</strong><span>双击空白处添加节点，或拖入图片和视频。</span></div>' +
     '<canvas class="canvas-map" width="168" height="94" aria-label="工作流总览，点击定位"></canvas><div class="canvas-bottom"><small class="canvas-count"></small><span class="canvas-status" role="status"></span><div class="canvas-zoom">' +
@@ -62,6 +63,8 @@
   const minZoom = .18, maxZoom = 3;
   const maxCards = 200;
   const maxLinks = 500;
+  const deletionHistory = new WeakMap();
+  const maxUndo = 20;
   const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
   const finite = (value,fallback = 0) => Number.isFinite(value) ? value : fallback;
   const isImage = value => typeof value === "string" && /^data:image\/(?:jpeg|png|webp);base64,/.test(value);
@@ -549,6 +552,7 @@
       card.classList.toggle("is-link-start",id===linkFrom);
     }
     action("remove").disabled = !picked && !boxPicked.size;
+    action("undo").disabled = !deletionHistory.get(board)?.length;
     action("remove").textContent = boxPicked.size > 1 ? "删除选中 (" + boxPicked.size + ")" : "删除选中";
     action("link").setAttribute("aria-pressed",String(linking));
     action("box").setAttribute("aria-pressed",String(boxMode));
@@ -966,6 +970,53 @@
     persist();
   }
 
+  function rememberDeletion(nodes, links) {
+    const history = deletionHistory.get(board) || [];
+    history.push({nodes,links});
+    if (history.length > maxUndo) history.shift();
+    deletionHistory.set(board,history);
+  }
+
+  function undoDeletion() {
+    if (drag || boxDrag || wireDrag || page.hidden) return;
+    const history = deletionHistory.get(board);
+    const last = history?.at(-1);
+    if (!last) return;
+    const nodesById = new Map(board.nodes.map(node=>[node.id,node]));
+    const missing = last.nodes.filter(({node})=>!nodesById.has(node.id));
+    if (board.nodes.length + missing.length > maxCards) {
+      showMessage("画布节点数量已达上限，无法恢复这次删除。");
+      return;
+    }
+    for (const {node,index} of missing) {
+      board.nodes.splice(index,0,node);
+      nodesById.set(node.id,node);
+    }
+    let restoredLinks = 0, skippedLinks = 0;
+    for (const {link,index} of last.links) {
+      const to = nodesById.get(link.to);
+      const samePort = board.links.filter(item=>item.to===link.to && item.input===link.input);
+      if (samePort.some(item=>item.from===link.from)) continue;
+      if (!to || !nodesById.has(link.from) || board.links.length >= maxLinks ||
+          (link.input === "frame" && samePort.length) ||
+          (link.input === "reference" && samePort.length >= referenceLimit(to))) {
+        skippedLinks++;
+        continue;
+      }
+      board.links.splice(index,0,link);
+      restoredLinks++;
+    }
+    history.pop();
+    pickNode(null);
+    setBoxMode(false);
+    render();
+    persist();
+    surface.focus();
+    const summary = [missing.length && missing.length+" 个节点",restoredLinks && restoredLinks+" 条连线"].filter(Boolean).join("、");
+    showMessage((summary ? "已恢复 " + summary + "。" : "没有可恢复的节点或连线。") +
+      (skippedLinks ? skippedLinks + " 条连线因连接冲突或容量限制未恢复。" : ""));
+  }
+
   function removeSelected() {
     const ids = boxPicked.size ? boxPicked : new Set(picked ? [picked] : []);
     if (!ids.size) return;
@@ -974,6 +1025,9 @@
       showMessage("选中节点有未完成的生成任务，请先等待完成或重新框选。");
       return;
     }
+    const removedNodes = board.nodes.flatMap((node,index)=>ids.has(node.id) ? [{node,index}] : []);
+    const removedLinks = board.links.flatMap((link,index)=>ids.has(link.from) || ids.has(link.to) ? [{link,index}] : []);
+    rememberDeletion(removedNodes,removedLinks);
     board.nodes = board.nodes.filter(node=>!ids.has(node.id));
     board.links = board.links.filter(link=>!ids.has(link.from) && !ids.has(link.to));
     if (ids.has(linkFrom)) linkFrom = null;
@@ -1165,6 +1219,7 @@
   };
   action("box").onclick = ()=>setBoxMode(!boxMode);
   action("remove").onclick = removeSelected;
+  action("undo").onclick = undoDeletion;
   action("in").onclick = ()=>zoomTo(board.view.z*1.25);
   action("out").onclick = ()=>zoomTo(board.view.z/1.25);
   action("reset").onclick = ()=>zoomTo(1);
@@ -1224,8 +1279,10 @@
     } finally { ctx.restore(); }
   }
   function removeLink(link) {
-    if (!link || !board.links.includes(link)) return;
-    board.links.splice(board.links.indexOf(link),1);
+    const index = board.links.indexOf(link);
+    if (index < 0) return;
+    rememberDeletion([],[{link,index}]);
+    board.links.splice(index,1);
     linking = false; linkFrom = null;
     updateSelection(); draw(); persist();
     showMessage("已删除连线，素材保留。");
@@ -1238,7 +1295,13 @@
   });
   surface.addEventListener("contextmenu",showPalette);
   page.addEventListener("pointerdown",event=>{ if (!palette.contains(event.target)) palette.hidden=true; });
-  page.addEventListener("keydown",event=>{ if (event.key==="Escape" && !palette.hidden) {palette.hidden=true;surface.focus();} });
+  page.addEventListener("keydown",event=>{
+    if (event.key === "Escape" && !palette.hidden) { palette.hidden = true; surface.focus(); }
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "z" ||
+        event.target.closest("input,textarea,select,dialog,[contenteditable]")) return;
+    event.preventDefault();
+    if (!event.repeat) undoDeletion();
+  });
 
   surface.addEventListener("pointerdown",event=>{
     if (page.hidden || (event.button !== 0 && event.button !== 1) || event.target.closest("button,video,.canvas-status,.canvas-map")) return;

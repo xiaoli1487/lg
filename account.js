@@ -147,7 +147,7 @@ function display(next) {
   giftForm.hidden = true;
   rechargeForm.hidden = true;
   inviteForm.hidden = true;
-  if (inviteOnly && mode === "login") status.textContent = "试运营仅向受邀账号开放。忘记密码请联系管理员。";
+  if (inviteOnly && mode === "login") status.textContent = "忘记密码请联系管理员。";
   if (!account) {
     giftForm.reset();
     giftStatus.textContent = "";

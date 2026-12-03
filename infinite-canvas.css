@@ -190,6 +190,11 @@
 }
 .canvas-video-dialog > form { display:flex; justify-content:flex-end; margin-bottom:8px; }
 .canvas-video-dialog .field { margin-bottom:6px; }
+.canvas-jimeng-settings { display:grid; gap:12px; }
+.canvas-jimeng-settings h2, .canvas-jimeng-settings p { margin:0; }
+.canvas-jimeng-settings textarea { width:100%; min-height:110px; resize:vertical; }
+.canvas-jimeng-settings a.button { display:inline-flex; text-decoration:none; }
+.canvas-jimeng-actions { display:flex; flex-wrap:wrap; gap:8px; }
 
 .canvas-shot-actions { display:flex; gap:4px; padding:4px; }
 .canvas-shot-actions .canvas-extract { flex:1; margin:0; padding-inline:3px; }
